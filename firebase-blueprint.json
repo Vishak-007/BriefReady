@@ -1,0 +1,85 @@
+{
+  "entities": {
+    "Brief": {
+      "title": "Brief",
+      "description": "A structured client project brief with verified quotes, deliverables, and clarification questions owned by an authenticated user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the user who owns this brief."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Short descriptive title for the client project brief."
+        },
+        "requestText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12000,
+          "description": "Original raw client message text."
+        },
+        "initialReadinessScore": {
+          "type": "integer",
+          "description": "Original readiness score (0-100) calculated during intake analysis."
+        },
+        "readinessScore": {
+          "type": "integer",
+          "description": "Current live readiness score (0-100) reflecting edits and resolutions."
+        },
+        "hasEdits": {
+          "type": "boolean",
+          "description": "Whether the user has modified the brief since initial analysis."
+        },
+        "points": {
+          "type": "array",
+          "description": "Bounded list (max 60) of extracted requirement points with verified quote spans."
+        },
+        "questions": {
+          "type": "array",
+          "description": "Bounded list (max 40) of prioritized client clarification questions."
+        },
+        "checklist": {
+          "type": "array",
+          "description": "Bounded list (max 60) of confirmed deliverables checklist items."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the brief was saved."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the brief was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "requestText",
+        "initialReadinessScore",
+        "readinessScore",
+        "hasEdits",
+        "points",
+        "questions",
+        "checklist",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/briefs/{briefId}": {
+      "schema": {
+        "$ref": "#/entities/Brief"
+      },
+      "description": "Owner-scoped client project briefs persisted for signed-in users."
+    }
+  }
+}

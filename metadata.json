@@ -1,0 +1,6 @@
+{
+  "name": "BriefReady",
+  "description": "Turn messy client project requests into verified requirements, prioritized clarification questions, deliverables checklists, and client-ready PDF specifications.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

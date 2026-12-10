@@ -1,0 +1,123 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidBrief(data) {
+      return data.keys().hasAll([
+        'ownerId',
+        'title',
+        'requestText',
+        'initialReadinessScore',
+        'readinessScore',
+        'hasEdits',
+        'points',
+        'questions',
+        'checklist',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId',
+        'title',
+        'requestText',
+        'initialReadinessScore',
+        'readinessScore',
+        'hasEdits',
+        'points',
+        'questions',
+        'checklist',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.ownerId is string
+      && isValidId(data.ownerId)
+      && data.ownerId == request.auth.uid
+      && data.title is string
+      && data.title.size() >= 1
+      && data.title.size() <= 160
+      && data.requestText is string
+      && data.requestText.size() >= 1
+      && data.requestText.size() <= 12000
+      && data.initialReadinessScore is int
+      && data.initialReadinessScore >= 0
+      && data.initialReadinessScore <= 100
+      && data.readinessScore is int
+      && data.readinessScore >= 0
+      && data.readinessScore <= 100
+      && data.hasEdits is bool
+      && data.points is list
+      && data.points.size() <= 60
+      && (data.points.size() == 0 || data.points[0] is map)
+      && data.questions is list
+      && data.questions.size() <= 40
+      && (data.questions.size() == 0 || data.questions[0] is map)
+      && data.checklist is list
+      && data.checklist.size() <= 60
+      && (data.checklist.size() == 0 || data.checklist[0] is map)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    match /briefs/{briefId} {
+      allow get: if isSignedIn()
+        && isValidId(briefId)
+        && existing().ownerId == request.auth.uid;
+
+      allow list: if isSignedIn()
+        && existing().ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(briefId)
+        && isValidBrief(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(briefId)
+        && isValidBrief(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().requestText == existing().requestText
+        && incoming().initialReadinessScore == existing().initialReadinessScore
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title',
+          'readinessScore',
+          'hasEdits',
+          'points',
+          'questions',
+          'checklist',
+          'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(briefId)
+        && existing().ownerId == request.auth.uid;
+    }
+  }
+}

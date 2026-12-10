@@ -1,0 +1,441 @@
+@import "tailwindcss";
+
+:root {
+  /* Requested Dusty-Rose Fabric Shade System */
+  --rose-light: #F3DCE6;     /* Light / Highlight Area (Closest to Window) - hsl(334, 49%, 91%) */
+  --rose-mid: #E8C4D4;       /* Primary Midtone (True Fabric Shade) - hsl(333, 44%, 84%) */
+  --rose-shadow: #CFA6B8;    /* Shadow / Crease Area (Deeper Dusty Pink) - hsl(334, 29%, 73%) */
+
+  /* Neutral Canvas & Ink Pairing derived from Dusty Rose */
+  --bg-canvas: #FBF6F8;
+  --surface-frosted: rgba(255, 255, 255, 0.78);
+  --surface-elevated: rgba(255, 255, 255, 0.92);
+  --border-crease: rgba(207, 166, 184, 0.45);
+  --border-highlight: rgba(243, 220, 230, 0.9);
+
+  /* High-Contrast Wine-Plum Accent & Ink (WCAG AA+) */
+  --accent: #7C3A58;
+  --accent-hover: #642B45;
+  --accent-soft: rgba(232, 196, 212, 0.42);
+  --ink-primary: #2A1C23;
+  --ink-secondary: #5E4853;
+  --ink-muted: #7A636E;
+
+  /* Strictly Reserved Semantic Status Tokens */
+  --status-confirmed-bg: rgba(16, 185, 129, 0.11);
+  --status-confirmed-border: rgba(16, 185, 129, 0.28);
+  --status-confirmed-text: #065F46;
+  --status-confirmed-dot: #10B981;
+
+  --status-unclear-bg: rgba(245, 158, 11, 0.13);
+  --status-unclear-border: rgba(245, 158, 11, 0.32);
+  --status-unclear-text: #78350F;
+  --status-unclear-dot: #D97706;
+
+  --status-missing-bg: rgba(225, 29, 72, 0.1);
+  --status-missing-border: rgba(225, 29, 72, 0.26);
+  --status-missing-text: #881337;
+  --status-missing-dot: #E11D48;
+
+  --mouse-x: 50%;
+  --mouse-y: 25%;
+  --image-x: 50%;
+  --image-y: 50%;
+}
+
+@layer base {
+  html {
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    min-height: 100vh;
+    overflow-x: hidden;
+    background-color: transparent;
+    color: var(--ink-primary);
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: "Fraunces", Georgia, serif;
+    letter-spacing: -0.02em;
+  }
+
+  .font-mono-num {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Layered Dusty-Rose Fabric Backdrop & Wireframe Hands Art */
+.bg-scene {
+  position: fixed;
+  inset: 0;
+  z-index: -10;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.bg-fabric-field {
+  position: absolute;
+  inset: -48px;
+  background-color: var(--bg-canvas);
+  background-image:
+    radial-gradient(ellipse 68% 58% at 14% 16%, rgba(243, 220, 230, 0.92) 0%, transparent 62%),
+    radial-gradient(ellipse 62% 55% at 84% 24%, rgba(232, 196, 212, 0.72) 0%, transparent 60%),
+    radial-gradient(ellipse 60% 52% at 52% 92%, rgba(207, 166, 184, 0.45) 0%, transparent 62%),
+    linear-gradient(128deg, #FBF6F8 0%, #F3DCE6 48%, #E8C4D4 100%);
+  filter: blur(28px);
+  transform: scale(1.06);
+  transition: opacity 0.4s ease;
+}
+
+.review-mode .bg-fabric-field {
+  background-image:
+    radial-gradient(ellipse 58% 50% at 15% 18%, rgba(243, 220, 230, 0.72) 0%, transparent 62%),
+    radial-gradient(ellipse 55% 48% at 86% 24%, rgba(232, 196, 212, 0.44) 0%, transparent 60%),
+    linear-gradient(125deg, #FDF9FB 0%, #F8EEF2 55%, #F3DCE6 100%);
+}
+
+/* Attached Wireframe Hands Mask tinted in Deeper Dusty Pink & Wine */
+.bg-wireframe-hands {
+  position: absolute;
+  inset: -90px;
+  background: linear-gradient(135deg, rgba(124, 58, 88, 0.42), rgba(207, 166, 184, 0.65));
+  -webkit-mask-image:
+    radial-gradient(ellipse 74% 74% at 50% 50%, #000 32%, transparent 82%),
+    url("/assets/aistudio/download_e7c95b7b.jpg");
+  -webkit-mask-composite: source-in;
+  -webkit-mask-position: center, var(--image-x) var(--image-y);
+  -webkit-mask-repeat: no-repeat, no-repeat;
+  -webkit-mask-size: 100% 100%, cover;
+  mask-image:
+    radial-gradient(ellipse 74% 74% at 50% 50%, #000 32%, transparent 82%),
+    url("/assets/aistudio/download_e7c95b7b.jpg");
+  mask-composite: intersect;
+  mask-mode: alpha, luminance;
+  mask-position: center, var(--image-x) var(--image-y);
+  mask-repeat: no-repeat, no-repeat;
+  mask-size: 100% 100%, cover;
+  filter: blur(18px) contrast(1.18);
+  opacity: 0.44;
+  transform: scale(1.08);
+  animation: bg-network-drift 18s ease-in-out infinite alternate;
+  transition:
+    opacity 0.45s ease,
+    mask-position 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+    -webkit-mask-position 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes bg-network-drift {
+  0% {
+    transform: scale(1.08) translate3d(-1.5%, -1%, 0);
+  }
+  100% {
+    transform: scale(1.12) translate3d(1.5%, 1%, 0);
+  }
+}
+
+.review-mode .bg-wireframe-hands {
+  opacity: 0.08;
+}
+
+.bg-wireframe-grid {
+  position: absolute;
+  inset: 0;
+  opacity: 0.32;
+  background-image:
+    linear-gradient(to right, rgba(207, 166, 184, 0.24) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(207, 166, 184, 0.24) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse at center, black 35%, transparent 85%);
+}
+
+.cursor-spotlight {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    620px circle at var(--mouse-x) var(--mouse-y),
+    rgba(243, 220, 230, 0.45),
+    rgba(232, 196, 212, 0.16) 42%,
+    transparent 72%
+  );
+  transition: background 0.08s ease-out;
+}
+
+@layer components {
+  /* Tactile Rose-Frosted Glass Panel */
+  .rose-glass {
+    background: var(--surface-frosted);
+    backdrop-filter: blur(22px);
+    -webkit-backdrop-filter: blur(22px);
+    border: 1px solid rgba(255, 255, 255, 0.85);
+    box-shadow:
+      0 10px 30px rgba(124, 58, 88, 0.06),
+      inset 0 1px 0 rgba(255, 255, 255, 0.7);
+    transition: border-color 0.25s ease, box-shadow 0.25s ease;
+  }
+
+  .rose-glass:hover {
+    border-color: rgba(207, 166, 184, 0.72);
+  }
+
+  .rose-card {
+    position: relative;
+    background: rgba(255, 255, 255, 0.88);
+    border: 1px solid var(--border-crease);
+    box-shadow: 0 2px 10px rgba(124, 58, 88, 0.04);
+    transition:
+      transform 0.22s ease,
+      box-shadow 0.22s ease,
+      border-color 0.22s ease,
+      background-color 0.22s ease;
+  }
+
+  .rose-card:hover {
+    z-index: 20;
+    transform: translateY(-3px) scale(1.015);
+    border-color: #CFA6B8;
+    background: #ffffff;
+    box-shadow: 0 12px 24px rgba(124, 58, 88, 0.11);
+  }
+
+  .rose-card:focus-within {
+    z-index: 30;
+    transform: translateY(-3px) scale(1.015);
+    border-color: #CFA6B8;
+    box-shadow: 0 12px 24px rgba(124, 58, 88, 0.11);
+  }
+
+  .rose-card:has(.custom-select-open) {
+    z-index: 40;
+  }
+}
+
+/* Workspace view & popup transitions */
+.workspace-view-enter {
+  animation: workspace-view-enter 0.24s ease both;
+}
+
+@keyframes workspace-view-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.custom-select-enter {
+  transform-origin: top right;
+  animation: custom-select-enter 0.15s ease both;
+}
+
+@keyframes custom-select-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-3px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.modal-backdrop-enter {
+  animation: modal-backdrop-enter 0.18s ease both;
+}
+
+@keyframes modal-backdrop-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.modal-panel-enter {
+  animation: modal-panel-enter 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes modal-panel-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.drawer-panel-enter {
+  animation: drawer-panel-enter 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes drawer-panel-enter {
+  from {
+    opacity: 0;
+    transform: translateX(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.point-focus-pulse {
+  animation: point-focus-pulse 1.15s ease-out;
+}
+
+@keyframes point-focus-pulse {
+  0% {
+    box-shadow: 0 0 0 2px rgba(124, 58, 88, 0.35), 0 8px 24px rgba(124, 58, 88, 0.12);
+  }
+  35% {
+    box-shadow: 0 0 0 6px rgba(124, 58, 88, 0.24), 0 12px 30px rgba(124, 58, 88, 0.18);
+  }
+  100% {
+    box-shadow: 0 0 0 2px rgba(124, 58, 88, 0.35), 0 8px 24px rgba(124, 58, 88, 0.12);
+  }
+}
+
+/* Tactile button press & ripple transitions */
+button {
+  transition:
+    background-color 0.22s ease,
+    border-color 0.22s ease,
+    color 0.22s ease,
+    box-shadow 0.22s ease,
+    transform 0.18s ease,
+    opacity 0.2s ease;
+}
+
+button:not(:disabled):active,
+.quote-hl:active {
+  transform: scale(0.98);
+  transition-duration: 0.1s;
+}
+
+.button-ripple-clip {
+  position: fixed;
+  z-index: 60;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.button-ripple {
+  position: absolute;
+  border-radius: 50%;
+  background: rgba(124, 58, 88, 0.22);
+  opacity: 0.45;
+  pointer-events: none;
+  transform: translate(-50%, -50%) scale(0);
+  animation: button-ripple 0.65s ease-out forwards;
+}
+
+.button-ripple-primary {
+  background: rgba(255, 255, 255, 0.55);
+}
+
+@keyframes button-ripple {
+  to {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+.metric-segment {
+  transition: flex-grow 0.28s ease;
+}
+
+.quote-hl {
+  padding: 0.1rem 0.28rem;
+  margin: 0 0.08rem;
+  border-radius: 5px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.quote-hl-confirmed {
+  background: rgba(209, 250, 229, 0.85);
+  color: #064E3B;
+}
+
+.quote-hl-confirmed:hover {
+  background: rgba(167, 243, 208, 0.92);
+}
+
+.quote-hl-unclear {
+  background: rgba(254, 243, 199, 0.92);
+  color: #451A03;
+}
+
+.quote-hl-unclear:hover {
+  background: rgba(253, 230, 138, 0.95);
+}
+
+.quote-hl-missing {
+  background: rgba(255, 228, 230, 0.9);
+  color: #4C0519;
+}
+
+.quote-hl-missing:hover {
+  background: rgba(254, 205, 211, 0.95);
+}
+
+.quote-hl-active {
+  background: var(--rose-mid);
+  color: var(--ink-primary);
+  font-weight: 600;
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+/* Custom thin scrollbars matching dusty rose crease */
+.rose-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(207, 166, 184, 0.5) transparent;
+}
+
+.rose-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.rose-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.rose-scroll::-webkit-scrollbar-thumb {
+  background: rgba(207, 166, 184, 0.55);
+  border-radius: 9999px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bg-wireframe-hands,
+  .cursor-spotlight,
+  .rose-glass,
+  .rose-card,
+  .workspace-view-enter,
+  .custom-select-enter,
+  .modal-backdrop-enter,
+  .modal-panel-enter,
+  .drawer-panel-enter,
+  .point-focus-pulse,
+  .button-ripple,
+  .metric-segment,
+  button,
+  .quote-hl {
+    transition: none !important;
+    animation: none !important;
+  }
+}
