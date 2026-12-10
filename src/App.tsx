@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   Cloud,
   Copy,
@@ -22,13 +21,15 @@ import { SavedBriefsDrawer } from './components/SavedBriefsDrawer';
 import { createBakerySampleAnalysis } from './data/samples';
 import { analyseClientRequest } from './services/analyseApi';
 import {
-  auth,
   deleteBriefFromCloud,
+  getCurrentUser,
   listUserBriefs,
+  onAuthChange,
   saveBriefToCloud,
   signInWithGoogle,
   signOutUser,
-} from './services/firebase';
+  type User,
+} from './services/supabase';
 import { generateRequirementsPdf } from './services/pdfExport';
 import type {
   BriefAnalysis,
@@ -126,7 +127,7 @@ export default function App() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
 
-  // Opt-in Firebase Auth & Cloud Persistence + Frontend Mock Auth Gate
+  // Opt-in Supabase Auth & Cloud Persistence + Frontend Mock Auth Gate
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [mockUser, setMockUser] = useState<MockAuthUser | null>(() => loadMockAuthSession());
@@ -228,9 +229,9 @@ export default function App() {
     }
   }, [requestText, analysis, hasEdits]);
 
-  // Subscribe to Firebase Auth state
+  // Subscribe to Supabase Auth state
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+    const unsubscribe = onAuthChange((currentUser) => {
       setUser(currentUser);
       setAuthReady(true);
     });
@@ -238,7 +239,7 @@ export default function App() {
   }, []);
 
   const refreshSavedBriefs = useCallback(async () => {
-    if (!auth.currentUser) {
+    if (!getCurrentUser()) {
       setSavedBriefs([]);
       return;
     }
@@ -270,7 +271,10 @@ export default function App() {
   const activeSessionUser = useMemo(() => {
     if (user) {
       return {
-        name: user.displayName || user.email?.split('@')[0] || 'Member',
+        name:
+          (user.user_metadata?.full_name as string | undefined) ||
+          user.email?.split('@')[0] ||
+          'Member',
         email: user.email || '',
       };
     }
@@ -531,9 +535,10 @@ export default function App() {
 
   const handleSignIn = async () => {
     try {
+      // Redirects to Google; the app reloads signed in when it comes back.
       await signInWithGoogle();
       setAuthGateOpen(false);
-      showToast('Signed in — cloud persistence enabled');
+      showToast('Redirecting to Google sign-in…');
     } catch (error) {
       console.error(error);
       showToast('Sign-in was cancelled or blocked');
@@ -572,7 +577,7 @@ export default function App() {
     if (!analysis) return;
     if (!user) {
       await handleSignIn();
-      if (!auth.currentUser) return;
+      if (!getCurrentUser()) return;
     }
     setSavingToCloud(true);
     try {

@@ -15,6 +15,23 @@ View your app in AI Studio: https://ai.studio/apps/9af7ce05-ecd4-4f56-a386-f6a75
 
 1. Install dependencies:
    `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
+2. Copy [.env.example](.env.example) to `.env.local` and fill in:
+   - `GEMINI_API_KEY`: your Gemini API key
+   - `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`: ask the team
 3. Run the app:
    `npm run dev`
+
+## Database (Supabase)
+
+Saved briefs and Google sign-in use Supabase. The code is in
+[src/services/supabase.ts](src/services/supabase.ts).
+
+One-time setup for the Supabase project (already done if the app saves briefs):
+
+1. In the Supabase dashboard, open **SQL Editor**, paste
+   [supabase/schema.sql](supabase/schema.sql) and click **Run**. This creates the
+   `briefs` table and its security rules.
+2. In **Authentication → Sign In / Providers**, enable **Google** and add the
+   Google OAuth client ID and secret.
+3. In **Authentication → URL Configuration**, add your app URLs
+   (e.g. `http://localhost:3000`) to **Redirect URLs**.
