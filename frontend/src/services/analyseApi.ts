@@ -7,6 +7,9 @@ interface AnalyseServerResponse {
   points: BriefAnalysis['points'];
   questions: BriefAnalysis['questions'];
   checklist: BriefAnalysis['checklist'];
+  vague_terms?: BriefAnalysis['vague_terms'];
+  website_checklist?: BriefAnalysis['website_checklist'];
+  brief?: BriefAnalysis['brief'];
   error?: string;
 }
 
@@ -33,5 +36,11 @@ export async function analyseClientRequest(requestText: string): Promise<BriefAn
     points: Array.isArray(payload.points) ? payload.points : [],
     questions: Array.isArray(payload.questions) ? payload.questions : [],
     checklist: Array.isArray(payload.checklist) ? payload.checklist : [],
+    vague_terms: Array.isArray(payload.vague_terms) ? payload.vague_terms : [],
+    website_checklist: Array.isArray(payload.website_checklist) ? payload.website_checklist : [],
+    brief:
+      payload.brief && Array.isArray(payload.brief.sections) && payload.brief.sections.length > 0
+        ? payload.brief
+        : undefined,
   };
 }

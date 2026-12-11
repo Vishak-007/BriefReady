@@ -22,7 +22,12 @@ import {
   type Timestamp,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
-import type { BriefAnalysis, SavedBriefSummary } from '../types/brief';
+import type {
+  BriefAnalysis,
+  BriefSectionStatus,
+  ProjectBrief,
+  SavedBriefSummary,
+} from '../types/brief';
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -102,6 +107,48 @@ export async function signOutUser(): Promise<void> {
   await firebaseSignOut(auth);
 }
 
+const BRIEF_SECTION_STATUSES: BriefSectionStatus[] = ['Confirmed', 'Partly confirmed', 'To be confirmed'];
+
+/**
+ * Shapes the written brief to match isValidProjectBrief in firestore.rules.
+ * Returns null when it cannot (no brief, or not exactly 6 sections); the brief is then left out of the save.
+ */
+function sanitizeProjectBrief(brief: ProjectBrief | undefined): ProjectBrief | null {
+  if (!brief || !Array.isArray(brief.sections) || brief.sections.length !== 6) return null;
+
+  const sections = brief.sections.map((section) => ({
+    heading: String(section.heading || 'Section').slice(0, 60),
+    status: BRIEF_SECTION_STATUSES.includes(section.status) ? section.status : 'To be confirmed',
+    content: String(section.content ?? '').slice(0, 2000),
+    to_confirm: Array.isArray(section.to_confirm)
+      ? section.to_confirm.slice(0, 20).map((item) => String(item).slice(0, 160))
+      : [],
+  }));
+
+  return {
+    title: (String(brief.title || '').trim() || 'Untitled project').slice(0, 160),
+    summary: String(brief.summary ?? '').slice(0, 600),
+    sections,
+  };
+}
+
+/** Reads a stored brief back, ignoring anything that does not look like one. */
+function parseStoredProjectBrief(value: unknown): ProjectBrief | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const candidate = value as Partial<ProjectBrief>;
+  if (!Array.isArray(candidate.sections) || candidate.sections.length === 0) return undefined;
+  return {
+    title: String(candidate.title || 'Untitled project'),
+    summary: String(candidate.summary ?? ''),
+    sections: candidate.sections.map((section) => ({
+      heading: String(section?.heading ?? ''),
+      status: BRIEF_SECTION_STATUSES.includes(section?.status) ? section.status : 'To be confirmed',
+      content: String(section?.content ?? ''),
+      to_confirm: Array.isArray(section?.to_confirm) ? section.to_confirm.map(String) : [],
+    })),
+  };
+}
+
 // Defensive volumetric constraints synced with firebase-blueprint.json & firestore.rules
 function sanitizeBriefForFirestore(
   ownerId: string,
@@ -131,6 +178,9 @@ function sanitizeBriefForFirestore(
     text: String(q.text || '').slice(0, 600),
     priority: q.priority,
     status: q.status,
+    options: Array.isArray(q.options) ? q.options.slice(0, 4).map((o) => String(o).slice(0, 80)) : [],
+    covers: Array.isArray(q.covers) ? q.covers.slice(0, 12).map((c) => String(c).slice(0, 80)) : [],
+    why_it_matters: q.why_it_matters ? String(q.why_it_matters).slice(0, 300) : null,
   }));
 
   const checklist = analysis.checklist.slice(0, 60).map((c) => ({
@@ -138,6 +188,8 @@ function sanitizeBriefForFirestore(
     text: String(c.text || '').slice(0, 300),
     done: Boolean(c.done),
   }));
+
+  const brief = sanitizeProjectBrief(analysis.brief);
 
   return {
     ownerId,
@@ -149,6 +201,8 @@ function sanitizeBriefForFirestore(
     points,
     questions,
     checklist,
+    // Firestore rejects undefined values, so the key is left out entirely when there is no brief.
+    ...(brief ? { brief } : {}),
   };
 }
 
@@ -179,6 +233,7 @@ export async function saveBriefToCloud(
         points: sanitized.points,
         questions: sanitized.questions,
         checklist: sanitized.checklist,
+        ...(sanitized.brief ? { brief: sanitized.brief } : {}),
         updatedAt: serverTimestamp(),
       });
       return existingId;
@@ -237,6 +292,7 @@ export async function listUserBriefs(): Promise<SavedBriefSummary[]> {
             points: Array.isArray(data.points) ? data.points : [],
             questions: Array.isArray(data.questions) ? data.questions : [],
             checklist: Array.isArray(data.checklist) ? data.checklist : [],
+            brief: parseStoredProjectBrief(data.brief),
           },
         } satisfies SavedBriefSummary,
       };

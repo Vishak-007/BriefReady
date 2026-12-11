@@ -1,6 +1,6 @@
 import { CheckCheck, Copy, Download } from 'lucide-react';
 import type { ClientQuestion, QuestionStatus } from '../types/brief';
-import { getPrioritizedQuestions } from '../utils/briefUtils';
+import { formatQuestionPriority, getPrioritizedQuestions } from '../utils/briefUtils';
 import { CustomSelect, type SelectOption } from './CustomSelect';
 
 const QUESTION_STATUS_OPTIONS: SelectOption<QuestionStatus>[] = [
@@ -159,7 +159,20 @@ export function QuestionsView({
                   className="w-full text-sm font-medium text-[#2A1C23] leading-relaxed bg-transparent rounded-lg p-1.5 -mx-1.5 resize-none focus:bg-[#FBF6F8] focus:outline-none focus:ring-1 focus:ring-[#7C3A58]/50 transition-colors"
                 />
 
-                <div className="pt-2 border-t border-[#F3DCE6] flex items-center justify-between text-xs">
+                {q.options && q.options.length > 0 && (
+                  <ul aria-label={`Answer options for question ${idx + 1}`} className="flex flex-wrap gap-1.5">
+                    {q.options.map((option) => (
+                      <li
+                        key={option}
+                        className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-[#FBF6F8] text-[#5E4853] border border-[#CFA6B8]/60"
+                      >
+                        {option}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                <div className="pt-2 border-t border-[#F3DCE6] flex flex-col gap-1 text-xs">
                   <span
                     className={`font-semibold ${
                       q.priority === 'high'
@@ -169,8 +182,14 @@ export function QuestionsView({
                           : 'text-[#7A636E]'
                     }`}
                   >
-                    {q.priority.charAt(0).toUpperCase() + q.priority.slice(1)} priority
+                    {formatQuestionPriority(q.priority)}
                   </span>
+                  {q.why_it_matters && (
+                    <p className="text-[#7A636E] leading-snug">
+                      <span className="sr-only">Why it matters (not sent to the client): </span>
+                      {q.why_it_matters}
+                    </p>
+                  )}
                 </div>
               </article>
             );

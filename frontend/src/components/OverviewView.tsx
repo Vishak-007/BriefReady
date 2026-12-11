@@ -1,10 +1,12 @@
 import { ArrowRight, CheckCircle2, FileDown } from 'lucide-react';
 import type { BriefAnalysis, WorkspaceView } from '../types/brief';
 import {
+  formatQuestionPriority,
   getPrioritizedQuestions,
   getReadinessBlockers,
   getVerifiedQuote,
 } from '../utils/briefUtils';
+import { ProjectBriefPanel } from './ProjectBriefPanel';
 
 interface OverviewViewProps {
   analysis: BriefAnalysis;
@@ -12,6 +14,7 @@ interface OverviewViewProps {
   onSelectView: (view: WorkspaceView) => void;
   onToggleDeliverable: (id: string, done: boolean) => void;
   onDownloadPdf: () => void;
+  onEditBriefSection: (index: number, content: string) => void;
 }
 
 export function OverviewView({
@@ -20,6 +23,7 @@ export function OverviewView({
   onSelectView,
   onToggleDeliverable,
   onDownloadPdf,
+  onEditBriefSection,
 }: OverviewViewProps) {
   const confirmed = analysis.points.filter((p) => p.label === 'confirmed');
   const unclear = analysis.points.filter((p) => p.label === 'unclear');
@@ -176,6 +180,10 @@ export function OverviewView({
         </button>
       </div>
 
+      {analysis.brief && (
+        <ProjectBriefPanel brief={analysis.brief} onEditSectionContent={onEditBriefSection} />
+      )}
+
       {/* Top Priority Questions */}
       <section className="rose-glass rounded-2xl p-5 sm:p-6" aria-labelledby="top-questions-heading">
         <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 mb-4 border-b border-[#CFA6B8]/40">
@@ -200,7 +208,7 @@ export function OverviewView({
               >
                 <div className="text-xs text-[#7A636E] font-medium">
                   <span className={question.priority === 'high' ? 'text-[#7C3A58] font-semibold' : ''}>
-                    {question.priority.charAt(0).toUpperCase() + question.priority.slice(1)} priority
+                    {formatQuestionPriority(question.priority)}
                   </span>
                   <span aria-hidden="true"> · </span>
                   <span>{question.status.replace(/_/g, ' ')}</span>

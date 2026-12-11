@@ -10,7 +10,7 @@ files, so this page is a reference and not something to install from.
 
 | Tool    | Version                          | Why                                                                                  |
 | ------- | -------------------------------- | ------------------------------------------------------------------------------------ |
-| Node.js | 24.x recommended (22.18+ minimum) | Runs the Express server and Vite. `npm start` runs `server.ts` directly with Node.    |
+| Node.js | 24.15+ (or 22.22.2+)              | Runs the Express server and Vite. `npm start` runs `server.ts` directly with Node. `jsdom` (tests) requires these versions; older Node only prints engine warnings. |
 | npm     | 10+ (ships with Node)            | Installs dependencies from `package-lock.json`.                                      |
 | Git     | any recent version               | Source control.                                                                      |
 | Browser | current Chrome, Edge, Firefox or Safari | Runs the React UI.                                                            |
@@ -64,7 +64,7 @@ Copy `frontend/.env.example` to `frontend/.env` (or `.env.local`) and fill in:
 | `autoprefixer`                            | ^10.4.21 | CSS vendor prefixes                  |
 | `typescript`                              | ^7.0.2   | Type checking (`npm run lint`)       |
 | `tsx`                                     | ^4.21.0  | Runs `server.ts` in development      |
-| `esbuild`                                 | ^0.25.0  | Fast TypeScript/JS transforms        |
+| `esbuild`                                 | ^0.28.0  | Fast TypeScript/JS transforms (Vite 8 needs 0.27+) |
 | `@types/node`, `@types/react`, `@types/react-dom`, `@types/express` | see package.json | Type definitions |
 
 ### Testing and linting
