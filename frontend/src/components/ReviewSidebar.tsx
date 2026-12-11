@@ -7,6 +7,7 @@ import {
   LayoutGrid,
   ListChecks,
   MessageSquareMore,
+  Send,
 } from 'lucide-react';
 import type { BriefAnalysis, RequirementLabel, WorkspaceView } from '../types/brief';
 import { buildSourceHighlightSegments } from '../utils/briefUtils';
@@ -31,6 +32,7 @@ const NAV_ITEMS: Array<{
   { view: 'missing', label: 'Missing', icon: HelpCircle },
   { view: 'deliverables', label: 'Deliverables', icon: ListChecks },
   { view: 'questions', label: 'Client Questions', icon: MessageSquareMore },
+  { view: 'portal', label: 'Client Portal', icon: Send },
 ];
 
 export function ReviewSidebar({
@@ -53,6 +55,7 @@ export function ReviewSidebar({
     missing: analysis.points.filter((p) => p.label === 'missing').length,
     deliverables: analysis.checklist.length,
     questions: analysis.questions.length,
+    portal: analysis.messages?.length ?? 0,
   };
 
   const handleNavKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {

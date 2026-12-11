@@ -136,15 +136,33 @@ export function PointsView({
                   className="w-full text-sm font-medium text-[#2A1C23] leading-relaxed bg-transparent rounded-lg p-1.5 -mx-1.5 resize-none focus:bg-[#FBF6F8] focus:outline-none focus:ring-1 focus:ring-[#7C3A58]/50 transition-colors"
                 />
 
-                <div className="pt-2 border-t border-[#F3DCE6] min-h-[28px] flex items-center">
-                  {verifiedQuote ? (
-                    <p className="text-xs italic text-[#5E4853] leading-relaxed">
-                      Quote: “{verifiedQuote}”
-                    </p>
-                  ) : pt.userAdded ? (
-                    <span className="text-xs font-medium text-[#7C3A58]">Added by you</span>
-                  ) : (
-                    <span className="text-xs text-[#8F707F]">No direct source quote</span>
+                <div className="pt-2 border-t border-[#F3DCE6] min-h-[28px] flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    {verifiedQuote ? (
+                      <p className="text-xs italic text-[#5E4853] leading-relaxed">
+                        Quote: “{verifiedQuote}”
+                      </p>
+                    ) : pt.userAdded ? (
+                      <span className="text-xs font-medium text-[#7C3A58]">Added by you</span>
+                    ) : (
+                      <span className="text-xs text-[#8F707F]">No direct source quote</span>
+                    )}
+                  </div>
+
+                  {pt.label !== 'confirmed' && (
+                    <label
+                      onClick={(e) => e.stopPropagation()}
+                      className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#7C3A58] shrink-0 cursor-pointer"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={false}
+                        onChange={() => onChangeLabel(pt.id, 'confirmed')}
+                        aria-label={`Confirm ${pt.text}`}
+                        className="w-3.5 h-3.5 rounded accent-[#7C3A58] cursor-pointer"
+                      />
+                      Confirm
+                    </label>
                   )}
                 </div>
               </article>

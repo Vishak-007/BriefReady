@@ -1,3 +1,8 @@
+import type React from 'react';
+import { useState } from 'react';
+import { CheckCheck, Copy, Download, Plus } from 'lucide-react';
+import type { ClientQuestion, QuestionPriority, QuestionStatus } from '../types/brief';
+import { getPrioritizedQuestions } from '../utils/briefUtils';
 import { CheckCheck, Copy, Download } from 'lucide-react';
 import type { ClientQuestion, QuestionStatus } from '../types/brief';
 import { formatQuestionPriority, getPrioritizedQuestions } from '../utils/briefUtils';
@@ -18,6 +23,7 @@ interface QuestionsViewProps {
   onToggleSelectAll: () => void;
   onChangeStatus: (id: string, status: QuestionStatus) => void;
   onEditText: (id: string, text: string) => void;
+  onAddDeveloperQuestion: (text: string, priority: QuestionPriority) => void;
   onCopySelected: () => void;
   onCopyAll: () => void;
   onDownloadMarkdown: () => void;
@@ -30,10 +36,21 @@ export function QuestionsView({
   onToggleSelectAll,
   onChangeStatus,
   onEditText,
+  onAddDeveloperQuestion,
   onCopySelected,
   onCopyAll,
   onDownloadMarkdown,
 }: QuestionsViewProps) {
+  const [newQuestionText, setNewQuestionText] = useState('');
+  const [newPriority, setNewPriority] = useState<QuestionPriority>('high');
+
+  const handleAddSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newQuestionText.trim();
+    if (!trimmed) return;
+    onAddDeveloperQuestion(trimmed, newPriority);
+    setNewQuestionText('');
+  };
   const sorted = getPrioritizedQuestions(questions);
   const selectedSet = new Set(selectedIds);
   const selectedCount = questions.filter((q) => selectedSet.has(q.id)).length;
@@ -159,6 +176,13 @@ export function QuestionsView({
                   className="w-full text-sm font-medium text-[#2A1C23] leading-relaxed bg-transparent rounded-lg p-1.5 -mx-1.5 resize-none focus:bg-[#FBF6F8] focus:outline-none focus:ring-1 focus:ring-[#7C3A58]/50 transition-colors"
                 />
 
+                {q.clientAnswer && (
+                  <div className="px-2.5 py-2 rounded-lg bg-emerald-50/85 border border-emerald-200/80 text-xs text-emerald-950">
+                    <span className="font-semibold">Client answer:</span> {q.clientAnswer}
+                  </div>
+                )}
+
+                <div className="pt-2 border-t border-[#F3DCE6] flex items-center justify-between text-xs">
                 {q.options && q.options.length > 0 && (
                   <ul aria-label={`Answer options for question ${idx + 1}`} className="flex flex-wrap gap-1.5">
                     {q.options.map((option) => (
@@ -184,6 +208,10 @@ export function QuestionsView({
                   >
                     {formatQuestionPriority(q.priority)}
                   </span>
+                  {q.author === 'developer' && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#F3DCE6] text-[#4A1D32]">
+                      Developer
+                    </span>
                   {q.why_it_matters && (
                     <p className="text-[#7A636E] leading-snug">
                       <span className="sr-only">Why it matters (not sent to the client): </span>
@@ -196,6 +224,39 @@ export function QuestionsView({
           })}
         </div>
       )}
+
+      <form
+        onSubmit={handleAddSubmit}
+        aria-label="Post developer clarification question"
+        className="mt-6 pt-4 border-t border-[#CFA6B8]/40 flex flex-wrap items-center gap-2.5"
+      >
+        <select
+          value={newPriority}
+          onChange={(e) => setNewPriority(e.target.value as QuestionPriority)}
+          aria-label="New question priority"
+          className="px-3 py-2 rounded-xl text-xs font-semibold bg-white/90 border border-[#CFA6B8]/70 text-[#2A1C23] focus:outline-none focus:border-[#7C3A58]"
+        >
+          <option value="high">High priority</option>
+          <option value="medium">Medium priority</option>
+          <option value="low">Low priority</option>
+        </select>
+        <input
+          type="text"
+          value={newQuestionText}
+          onChange={(e) => setNewQuestionText(e.target.value)}
+          placeholder="Post a developer question or doubt for the client…"
+          maxLength={500}
+          required
+          className="flex-1 min-w-[220px] px-3 py-2 rounded-xl text-xs bg-white/90 border border-[#CFA6B8]/70 text-[#2A1C23] placeholder:text-[#9A7E8B] focus:outline-none focus:border-[#7C3A58]"
+        />
+        <button
+          type="submit"
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-[#F3DCE6] hover:bg-[#E8C4D4] text-[#4A1D32] border border-[#CFA6B8]/70 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+          Add developer question
+        </button>
+      </form>
     </section>
   );
 }
