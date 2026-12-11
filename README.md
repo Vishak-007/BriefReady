@@ -1,20 +1,17 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# BriefReady
 
-# Run and deploy your AI Studio app
+| Folder                           | Contents                                                     |
+| -------------------------------- | ------------------------------------------------------------ |
+| [`frontend/`](frontend)          | The app: React + Vite UI and its Express/Gemini server       |
+| [`requirements/`](requirements)  | System requirements, environment variables and dependencies  |
 
-This contains everything you need to run your app locally.
+## Quick start
 
-View your app in AI Studio: https://ai.studio/apps/9af7ce05-ecd4-4f56-a386-f6a753eee5db
+```bash
+cd frontend
+npm install
+cp .env.example .env   # set GEMINI_API_KEY
+npm run dev
+```
 
-## Run Locally
-
-**Prerequisites:**  Node.js
-
-
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+See [requirements/README.md](requirements/README.md) for the full list of what's needed.
