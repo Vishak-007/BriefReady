@@ -207,7 +207,9 @@ export function generateRequirementsPdf(analysis: BriefAnalysis, liveScore: numb
   const qRows = getPrioritizedQuestions(analysis.questions).map(({ question }, idx) => [
     String(idx + 1),
     question.priority.toUpperCase(),
-    question.text,
+    question.clientAnswer
+      ? `${question.text}\nClient Answer: ${question.clientAnswer}`
+      : question.text,
     formatQuestionStatus(question.status),
   ]);
 
@@ -239,6 +241,64 @@ export function generateRequirementsPdf(analysis: BriefAnalysis, liveScore: numb
       3: { cellWidth: 100 },
     },
   });
+
+  cursorY = ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? cursorY) + 24;
+
+  // Client Confirmation, Rating & Communication Log (if portal activity exists)
+  if (analysis.clientRating || analysis.clientConfirmedAt || (analysis.messages && analysis.messages.length > 0)) {
+    if (cursorY > 680) {
+      doc.addPage();
+      cursorY = 50;
+    }
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.setTextColor(...INK_DARK);
+    doc.text('5. Client Confirmation, Rating & Communication Log', marginX, cursorY);
+    cursorY += 12;
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    doc.setTextColor(...INK_MUTED);
+    const ratingLine = analysis.clientRating
+      ? `Client Clarity Rating: ${analysis.clientRating.score}/5${
+          analysis.clientRating.feedback ? ` — "${analysis.clientRating.feedback}"` : ''
+        }`
+      : 'Client Clarity Rating: Not recorded';
+    doc.text(ratingLine, marginX, cursorY);
+    cursorY += 14;
+
+    if (analysis.messages && analysis.messages.length > 0) {
+      autoTable(doc, {
+        startY: cursorY,
+        margin: { left: marginX, right: marginX },
+        head: [['Sender', 'Message', 'Timestamp']],
+        body: analysis.messages.map((m) => [
+          m.senderName,
+          m.text,
+          new Date(m.createdAt).toLocaleString(),
+        ]),
+        headStyles: {
+          fillColor: ROSE_MID,
+          textColor: INK_DARK,
+          fontStyle: 'bold',
+          fontSize: 9,
+        },
+        bodyStyles: {
+          fontSize: 8.5,
+          textColor: INK_DARK,
+          cellPadding: 6,
+          lineColor: ROSE_MID,
+          lineWidth: 0.4,
+        },
+        columnStyles: {
+          0: { cellWidth: 90, fontStyle: 'bold' },
+          1: { cellWidth: contentWidth - 200 },
+          2: { cellWidth: 110 },
+        },
+      });
+    }
+  }
 
   // Footer with page numbers
   const totalPages = doc.getNumberOfPages();

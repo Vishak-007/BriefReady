@@ -1,25 +1,32 @@
-import { ArrowRight, CheckCircle2, FileDown } from 'lucide-react';
-import type { BriefAnalysis, WorkspaceView } from '../types/brief';
+import { ArrowRight, CheckCircle2, FileDown, Send, Star } from 'lucide-react';
+import type { BriefAnalysis, QuestionPriority, WorkspaceView } from '../types/brief';
 import {
   getPrioritizedQuestions,
   getReadinessBlockers,
   getVerifiedQuote,
 } from '../utils/briefUtils';
+import { TrustInsightsPanel } from './TrustInsightsPanel';
 
 interface OverviewViewProps {
   analysis: BriefAnalysis;
   liveScore: number;
+  isRunningTrust: boolean;
   onSelectView: (view: WorkspaceView) => void;
   onToggleDeliverable: (id: string, done: boolean) => void;
   onDownloadPdf: () => void;
+  onRefreshTrust: () => void;
+  onAddQuestionFromTrust: (text: string, priority: QuestionPriority) => void;
 }
 
 export function OverviewView({
   analysis,
   liveScore,
+  isRunningTrust,
   onSelectView,
   onToggleDeliverable,
   onDownloadPdf,
+  onRefreshTrust,
+  onAddQuestionFromTrust,
 }: OverviewViewProps) {
   const confirmed = analysis.points.filter((p) => p.label === 'confirmed');
   const unclear = analysis.points.filter((p) => p.label === 'unclear');
@@ -65,19 +72,36 @@ export function OverviewView({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={onDownloadPdf}
-          disabled={!isPdfUnlocked}
-          className={`inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all ${
-            isPdfUnlocked
-              ? 'bg-[#7C3A58] hover:bg-[#642B45] text-white shadow-[0_6px_18px_rgba(124,58,88,0.25)] cursor-pointer'
-              : 'bg-[#F3DCE6]/75 text-[#7A636E] border border-[#CFA6B8]/60 cursor-not-allowed'
-          }`}
-        >
-          <FileDown className="w-4 h-4 shrink-0" aria-hidden="true" />
-          {isPdfUnlocked ? 'Download Requirements PDF' : 'Requirements PDF at 100'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => onSelectView('portal')}
+            className="inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-white/90 hover:bg-[#F3DCE6]/70 text-[#2A1C23] border border-[#CFA6B8]/70 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Send className="w-3.5 h-3.5 text-[#7C3A58]" aria-hidden="true" />
+            Client Portal
+            {analysis.clientRating && (
+              <span className="inline-flex items-center gap-0.5 text-[#7C3A58]">
+                · <Star className="w-3 h-3 fill-[#7C3A58]" aria-hidden="true" />
+                {analysis.clientRating.score}/5
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={onDownloadPdf}
+            disabled={!isPdfUnlocked}
+            className={`inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all ${
+              isPdfUnlocked
+                ? 'bg-[#7C3A58] hover:bg-[#642B45] text-white shadow-[0_6px_18px_rgba(124,58,88,0.25)] cursor-pointer'
+                : 'bg-[#F3DCE6]/75 text-[#7A636E] border border-[#CFA6B8]/60 cursor-not-allowed'
+            }`}
+          >
+            <FileDown className="w-4 h-4 shrink-0" aria-hidden="true" />
+            {isPdfUnlocked ? 'Download Requirements PDF' : 'Requirements PDF at 100'}
+          </button>
+        </div>
       </section>
 
       {/* 3 Metric Summary Cards */}
@@ -320,6 +344,14 @@ export function OverviewView({
           )}
         </section>
       </div>
+
+      {/* Trust & Rules Engine Diagnostics */}
+      <TrustInsightsPanel
+        trust={analysis.trust}
+        isRunningTrust={isRunningTrust}
+        onRefreshTrust={onRefreshTrust}
+        onAddQuestionFromTrust={onAddQuestionFromTrust}
+      />
     </div>
   );
 }

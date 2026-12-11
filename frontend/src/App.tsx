@@ -11,16 +11,27 @@ import {
   User as UserIcon,
 } from 'lucide-react';
 import { AuthGateScreen, type AuthMode, type MockAuthUser } from './components/AuthGateScreen';
+import { ClientPortalPage } from './components/ClientPortalPage';
 import { ConfirmModal } from './components/ConfirmModal';
 import { DeliverablesView } from './components/DeliverablesView';
 import { IntakeScreen } from './components/IntakeScreen';
 import { OverviewView } from './components/OverviewView';
 import { PointsView } from './components/PointsView';
+import { PortalView } from './components/PortalView';
 import { QuestionsView } from './components/QuestionsView';
 import { ReviewSidebar } from './components/ReviewSidebar';
 import { SavedBriefsDrawer } from './components/SavedBriefsDrawer';
 import { createBakerySampleAnalysis } from './data/samples';
-import { analyseClientRequest } from './services/analyseApi';
+import { useAmbientEffects } from './hooks/useAmbientEffects';
+import {
+  clearLocalDraft,
+  loadLocalDraft,
+  loadMockAuthSession,
+  lookupMockProfileName,
+  saveMockAuthSession,
+  usePersistDraft,
+} from './hooks/useBriefDraft';
+import { analyseClientRequest, runTrustRulesAnalysis } from './services/analyseApi';
 import {
   auth,
   deleteBriefFromCloud,
@@ -30,8 +41,16 @@ import {
   signOutUser,
 } from './services/firebase';
 import { generateRequirementsPdf } from './services/pdfExport';
+import {
+  fetchPortalSession,
+  postDeveloperQuestion,
+  postPortalMessage,
+  syncPortalSession,
+  type PortalSessionDto,
+} from './services/portalApi';
 import type {
   BriefAnalysis,
+  QuestionPriority,
   QuestionStatus,
   RequirementLabel,
   SavedBriefSummary,
@@ -44,75 +63,34 @@ import {
   getPrioritizedQuestions,
 } from './utils/briefUtils';
 
-const DRAFT_STORAGE_KEY = 'briefready_draft_v1';
-const MOCK_AUTH_STORAGE_KEY = 'briefready_mock_auth_v1';
-const MOCK_PROFILES_STORAGE_KEY = 'briefready_mock_profiles_v1';
-
-interface StoredDraft {
-  requestText: string;
-  analysis: BriefAnalysis | null;
-  hasEdits: boolean;
-}
-
-function loadMockAuthSession(): MockAuthUser | null {
+function getInitialPortalIdFromUrl(): string | null {
   try {
-    const raw = window.sessionStorage.getItem(MOCK_AUTH_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<MockAuthUser>;
-    if (typeof parsed.email !== 'string' || !parsed.email.trim()) return null;
-    return {
-      name: typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name.trim() : parsed.email.split('@')[0],
-      email: parsed.email.trim(),
-    };
+    const params = new URLSearchParams(window.location.search);
+    const portal = params.get('portal');
+    return portal && /^[a-zA-Z0-9_-]{3,80}$/.test(portal) ? portal : null;
   } catch {
     return null;
   }
 }
 
-function saveMockAuthSession(nextUser: MockAuthUser | null): void {
-  try {
-    if (!nextUser) {
-      window.sessionStorage.removeItem(MOCK_AUTH_STORAGE_KEY);
-      return;
-    }
-    window.sessionStorage.setItem(MOCK_AUTH_STORAGE_KEY, JSON.stringify(nextUser));
-    const rawProfiles = window.sessionStorage.getItem(MOCK_PROFILES_STORAGE_KEY);
-    const profiles = rawProfiles ? (JSON.parse(rawProfiles) as Record<string, string>) : {};
-    profiles[nextUser.email.toLowerCase()] = nextUser.name;
-    window.sessionStorage.setItem(MOCK_PROFILES_STORAGE_KEY, JSON.stringify(profiles));
-  } catch {
-    // Ignore storage errors
-  }
-}
-
-function lookupMockProfileName(email: string): string | undefined {
-  try {
-    const raw = window.sessionStorage.getItem(MOCK_PROFILES_STORAGE_KEY);
-    if (!raw) return undefined;
-    const profiles = JSON.parse(raw) as Record<string, string>;
-    return profiles[email.toLowerCase()];
-  } catch {
-    return undefined;
-  }
-}
-
-function loadLocalDraft(): StoredDraft {
-  try {
-    const raw = window.localStorage.getItem(DRAFT_STORAGE_KEY);
-    if (!raw) return { requestText: '', analysis: null, hasEdits: false };
-    const parsed = JSON.parse(raw) as Partial<StoredDraft>;
-    return {
-      requestText: typeof parsed.requestText === 'string' ? parsed.requestText : '',
-      analysis: parsed.analysis && typeof parsed.analysis === 'object' ? parsed.analysis : null,
-      hasEdits: Boolean(parsed.hasEdits),
-    };
-  } catch {
-    return { requestText: '', analysis: null, hasEdits: false };
-  }
+function mergePortalIntoAnalysis(prev: BriefAnalysis, session: PortalSessionDto): BriefAnalysis {
+  return {
+    ...prev,
+    portalId: session.id,
+    points: session.points,
+    questions: session.questions,
+    checklist: session.checklist,
+    messages: session.messages,
+    clientRating: session.clientRating,
+    clientConfirmedAt: session.clientConfirmedAt,
+  };
 }
 
 export default function App() {
   const initialDraft = useMemo(() => loadLocalDraft(), []);
+  const [sharedPortalId, setSharedPortalId] = useState<string | null>(() =>
+    getInitialPortalIdFromUrl()
+  );
 
   const [requestText, setRequestText] = useState(initialDraft.requestText);
   const [analysis, setAnalysis] = useState<BriefAnalysis | null>(initialDraft.analysis);
@@ -122,11 +100,12 @@ export default function App() {
   const [selectedQuestionIds, setSelectedQuestionIds] = useState<string[]>([]);
 
   const [isAnalysing, setIsAnalysing] = useState(false);
+  const [isRunningTrust, setIsRunningTrust] = useState(false);
+  const [isSyncingPortal, setIsSyncingPortal] = useState(false);
   const [analyseError, setAnalyseError] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
 
-  // Opt-in Firebase Auth & Cloud Persistence + Frontend Mock Auth Gate
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [mockUser, setMockUser] = useState<MockAuthUser | null>(() => loadMockAuthSession());
@@ -147,88 +126,9 @@ export default function App() {
     toastTimerRef.current = window.setTimeout(() => setToastMessage(null), 2600);
   }, []);
 
-  // Cursor ambient spotlight & gentle parallax on wireframe hands backdrop
-  useEffect(() => {
-    const handleMouseMove = (event: MouseEvent) => {
-      if (spotlightRef.current) {
-        spotlightRef.current.style.setProperty('--mouse-x', `${event.clientX}px`);
-        spotlightRef.current.style.setProperty('--mouse-y', `${event.clientY}px`);
-      }
-      if (handsBackdropRef.current) {
-        handsBackdropRef.current.style.setProperty(
-          '--image-x',
-          `${(event.clientX / window.innerWidth) * 100}%`
-        );
-        handsBackdropRef.current.style.setProperty(
-          '--image-y',
-          `${(event.clientY / window.innerHeight) * 100}%`
-        );
-      }
-    };
-    window.addEventListener('mousemove', handleMouseMove, { passive: true });
-    return () => window.removeEventListener('mousemove', handleMouseMove);
-  }, []);
+  useAmbientEffects(spotlightRef, handsBackdropRef);
+  usePersistDraft(requestText, analysis, hasEdits);
 
-  // Subtle button ripple matching the interactive prototype
-  useEffect(() => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const handleButtonClick = (event: MouseEvent) => {
-      const target = event.target;
-      if (!(target instanceof Element)) return;
-      const button = target.closest('button');
-      if (!button || button.disabled) return;
-      // Skip invisible/menu option buttons or pure icon-only close buttons with tiny hitboxes if needed, or apply cleanly to all
-      const bounds = button.getBoundingClientRect();
-      if (!bounds.width || !bounds.height) return;
-
-      const clickX = event.detail === 0 ? bounds.width / 2 : event.clientX - bounds.left;
-      const clickY = event.detail === 0 ? bounds.height / 2 : event.clientY - bounds.top;
-      const rippleSize = Math.ceil(
-        Math.hypot(
-          Math.max(clickX, bounds.width - clickX),
-          Math.max(clickY, bounds.height - clickY)
-        ) * 2
-      );
-
-      const clip = document.createElement('span');
-      clip.className = 'button-ripple-clip';
-      clip.style.left = `${bounds.left}px`;
-      clip.style.top = `${bounds.top}px`;
-      clip.style.width = `${bounds.width}px`;
-      clip.style.height = `${bounds.height}px`;
-      clip.style.borderRadius = getComputedStyle(button).borderRadius;
-
-      const isPrimary =
-        button.classList.contains('bg-[#7C3A58]') ||
-        button.classList.contains('bg-[#6B2146]') ||
-        button.classList.contains('text-white');
-      const ripple = document.createElement('span');
-      ripple.className = `button-ripple${isPrimary ? ' button-ripple-primary' : ''}`;
-      ripple.style.width = `${rippleSize}px`;
-      ripple.style.height = `${rippleSize}px`;
-      ripple.style.left = `${clickX}px`;
-      ripple.style.top = `${clickY}px`;
-
-      clip.appendChild(ripple);
-      document.body.appendChild(clip);
-      ripple.addEventListener('animationend', () => clip.remove(), { once: true });
-    };
-
-    document.addEventListener('click', handleButtonClick, true);
-    return () => document.removeEventListener('click', handleButtonClick, true);
-  }, []);
-
-  // Local draft persistence so guests never lose work on reload
-  useEffect(() => {
-    try {
-      const payload: StoredDraft = { requestText, analysis, hasEdits };
-      window.localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(payload));
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [requestText, analysis, hasEdits]);
-
-  // Subscribe to Firebase Auth state
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);
@@ -277,8 +177,26 @@ export default function App() {
     return mockUser;
   }, [user, mockUser]);
 
-  const showAuthGate = authGateOpen || (!activeSessionUser && !guestEntered);
-  const isReviewMode = !showAuthGate && Boolean(analysis);
+  const showAuthGate = !sharedPortalId && (authGateOpen || (!activeSessionUser && !guestEntered));
+  const isReviewMode = !sharedPortalId && !showAuthGate && Boolean(analysis);
+
+  const handleRefreshTrust = useCallback(
+    async (target?: BriefAnalysis) => {
+      const current = target ?? analysis;
+      if (!current) return;
+      setIsRunningTrust(true);
+      try {
+        const trust = await runTrustRulesAnalysis(current);
+        setAnalysis((prev) => (prev ? { ...prev, trust } : prev));
+        showToast('Trust & Rules diagnostics updated');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Trust check failed');
+      } finally {
+        setIsRunningTrust(false);
+      }
+    },
+    [analysis, showToast]
+  );
 
   const handleAnalyse = async () => {
     const trimmed = requestText.trim();
@@ -294,7 +212,7 @@ export default function App() {
       setActiveView('overview');
       setActivePointId(null);
       setSelectedQuestionIds([]);
-      showToast('Client brief analysed with verified quotes');
+      showToast('Client brief analysed with verified quotes & Trust checks');
     } catch (error) {
       const message =
         error instanceof Error ? error.message : 'Failed to analyse request. Please try again.';
@@ -314,6 +232,7 @@ export default function App() {
     setSelectedQuestionIds([]);
     setAnalyseError(null);
     showToast('Loaded Coimbatore bakery sample workspace');
+    void handleRefreshTrust(demo);
   };
 
   const updateAnalysis = useCallback((updater: (prev: BriefAnalysis) => BriefAnalysis) => {
@@ -341,7 +260,7 @@ export default function App() {
       ...prev,
       points: prev.points.map((pt) => (pt.id === pointId ? { ...pt, label: nextLabel } : pt)),
     }));
-    setActiveView(nextLabel);
+    setActiveView((prevView) => (prevView === 'portal' ? 'portal' : nextLabel));
   };
 
   const handleEditPointText = (pointId: string, text: string) => {
@@ -436,6 +355,109 @@ export default function App() {
     }));
   };
 
+  const handleAddDeveloperQuestion = (
+    text: string,
+    priority: QuestionPriority,
+    pointId: string | null = null
+  ) => {
+    const trimmed = text.trim();
+    if (!trimmed || !analysis) return;
+    const duplicate = analysis.questions.some(
+      (q) => q.text.trim().toLowerCase() === trimmed.toLowerCase()
+    );
+    if (duplicate) {
+      showToast('That question is already in your list');
+      return;
+    }
+
+    const newQ = {
+      id: `dev-q-${Date.now()}`,
+      point_id: pointId,
+      text: trimmed,
+      priority,
+      status: 'pending' as const,
+      author: 'developer' as const,
+    };
+
+    updateAnalysis((prev) => ({
+      ...prev,
+      questions: [...prev.questions, newQ],
+    }));
+    showToast('Developer question added');
+  };
+
+  // Client Portal synchronization & communication handlers
+  const handleSyncPortal = async (): Promise<string | null> => {
+    if (!analysis) return null;
+    setIsSyncingPortal(true);
+    try {
+      const session = await syncPortalSession(analysis, liveReadinessScore);
+      setAnalysis((prev) => (prev ? mergePortalIntoAnalysis(prev, session) : prev));
+      showToast('Client portal synced');
+      return session.id;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not sync portal');
+      return null;
+    } finally {
+      setIsSyncingPortal(false);
+    }
+  };
+
+  const handleRefreshFromPortal = async () => {
+    if (!analysis?.portalId) return;
+    setIsSyncingPortal(true);
+    try {
+      const session = await fetchPortalSession(analysis.portalId);
+      setAnalysis((prev) => (prev ? mergePortalIntoAnalysis(prev, session) : prev));
+      setHasEdits(true);
+      showToast('Synced latest client answers & rating');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not refresh portal');
+    } finally {
+      setIsSyncingPortal(false);
+    }
+  };
+
+  const handleOpenClientPreview = async () => {
+    const id = analysis?.portalId ?? (await handleSyncPortal());
+    if (!id) return;
+    setSharedPortalId(id);
+  };
+
+  const handlePostDeveloperQuestionToPortal = async (
+    text: string,
+    priority: QuestionPriority,
+    pointId: string | null
+  ) => {
+    if (!analysis) return;
+    const id = analysis.portalId ?? (await handleSyncPortal());
+    if (!id) return;
+
+    const { session } = await postDeveloperQuestion(id, {
+      text,
+      priority,
+      point_id: pointId,
+      senderName: activeSessionUser?.name || 'Developer',
+    });
+    setAnalysis((prev) => (prev ? mergePortalIntoAnalysis(prev, session) : prev));
+    setHasEdits(true);
+    showToast('Developer question posted to Client Portal');
+  };
+
+  const handleSendDeveloperMessage = async (text: string) => {
+    if (!analysis) return;
+    const id = analysis.portalId ?? (await handleSyncPortal());
+    if (!id) return;
+
+    const { session } = await postPortalMessage(id, {
+      sender: 'developer',
+      senderName: activeSessionUser?.name || 'Developer',
+      text,
+    });
+    setAnalysis((prev) => (prev ? mergePortalIntoAnalysis(prev, session) : prev));
+    showToast('Message sent to client portal');
+  };
+
   const copyTextToClipboard = async (text: string, successMsg: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -513,11 +535,7 @@ export default function App() {
     setRequestText('');
     setAnalyseError(null);
     setConfirmClearOpen(false);
-    try {
-      window.localStorage.removeItem(DRAFT_STORAGE_KEY);
-    } catch {
-      // Ignore
-    }
+    clearLocalDraft();
     showToast('Session cleared');
   };
 
@@ -615,7 +633,6 @@ export default function App() {
 
   return (
     <div className={`min-h-screen relative ${isReviewMode ? 'review-mode' : ''}`}>
-      {/* Layered Dusty-Rose Fabric & Attached Wireframe Hands Backdrop */}
       <div className="bg-scene" aria-hidden="true">
         <div className="bg-fabric-field" />
         <div ref={handsBackdropRef} className="bg-wireframe-hands" />
@@ -623,26 +640,34 @@ export default function App() {
       </div>
       <div ref={spotlightRef} className="cursor-spotlight" aria-hidden="true" />
 
-      {/* Top Navigation Bar (Clean 3-Zone Contract) */}
       <header className="sticky top-0 z-30 bg-[#F3DCE6]/72 backdrop-blur-xl border-b border-[#CFA6B8]/55">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-6">
-          {/* Zone 1: Brand Wordmark */}
           <button
             type="button"
             onClick={() => {
-              if (isReviewMode) setActiveView('overview');
+              if (sharedPortalId) {
+                setSharedPortalId(null);
+                if (window.location.search.includes('portal=')) {
+                  window.history.replaceState({}, '', window.location.pathname);
+                }
+              } else if (isReviewMode) {
+                setActiveView('overview');
+              }
             }}
             className="font-display text-xl font-semibold tracking-tight text-[#2A1C23] whitespace-nowrap shrink-0 cursor-pointer"
           >
             BriefReady
           </button>
 
-          {/* Zone 2: Clean Contextual Links */}
           <nav
             aria-label="Primary navigation"
             className="hidden md:flex items-center gap-6 text-sm font-medium text-[#5E4853]"
           >
-            {isReviewMode ? (
+            {sharedPortalId ? (
+              <span className="text-xs font-semibold text-[#7C3A58] whitespace-nowrap">
+                Client Review &amp; Clarification Portal
+              </span>
+            ) : isReviewMode ? (
               <>
                 <button
                   type="button"
@@ -682,6 +707,15 @@ export default function App() {
                 >
                   Questions
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveView('portal')}
+                  className={`hover:text-[#2A1C23] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    activeView === 'portal' ? 'text-[#7C3A58] font-semibold' : ''
+                  }`}
+                >
+                  Client Portal
+                </button>
               </>
             ) : (
               <span className="text-xs text-[#5E4853] whitespace-nowrap">
@@ -690,9 +724,8 @@ export default function App() {
             )}
           </nav>
 
-          {/* Zone 3: Auth Status / Saved Briefs Action */}
           <div className="flex items-center gap-2.5 shrink-0">
-            {activeSessionUser ? (
+            {!sharedPortalId && activeSessionUser ? (
               <>
                 {user && (
                   <button
@@ -724,7 +757,7 @@ export default function App() {
                   Sign out
                 </button>
               </>
-            ) : !showAuthGate ? (
+            ) : !sharedPortalId && !showAuthGate ? (
               <button
                 type="button"
                 onClick={() => setAuthGateOpen(true)}
@@ -738,186 +771,229 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Content */}
       <main className="relative z-10 max-w-[1440px] mx-auto px-4 sm:px-8 pt-6 pb-16">
         <div
-          key={showAuthGate ? 'auth' : !analysis ? 'intake' : 'review'}
+          key={sharedPortalId ? 'client-portal' : showAuthGate ? 'auth' : !analysis ? 'intake' : 'review'}
           className="workspace-view-enter"
         >
-        {showAuthGate ? (
-          <AuthGateScreen
-            lookupNameByEmail={lookupMockProfileName}
-            onAuthSuccess={handleMockAuthSuccess}
-            onContinueAsGuest={handleContinueAsGuest}
-          />
-        ) : !analysis ? (
-          <IntakeScreen
-            requestText={requestText}
-            onChangeText={setRequestText}
-            onAnalyse={handleAnalyse}
-            onOpenInstantDemo={handleOpenInstantDemo}
-            isAnalysing={isAnalysing}
-            error={analyseError}
-            savedBriefs={savedBriefs}
-            onLoadSavedBrief={handleLoadSavedBrief}
-            isSignedIn={Boolean(user)}
-          />
-        ) : (
-          <div className="flex flex-col gap-5">
-            {/* Workspace Action Bar (Below Header) */}
-            <div className="rose-glass rounded-2xl px-4 sm:px-5 py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              <div className="flex flex-wrap items-center gap-4 min-w-0">
-                <input
-                  type="text"
-                  value={analysis.title}
-                  onChange={(e) =>
-                    updateAnalysis((prev) => ({ ...prev, title: e.target.value }))
-                  }
-                  maxLength={140}
-                  aria-label="Brief title"
-                  className="font-display text-lg font-semibold text-[#2A1C23] bg-transparent rounded-lg px-2 py-0.5 -mx-2 min-w-[180px] max-w-full focus:bg-white/90 focus:outline-none focus:ring-1 focus:ring-[#7C3A58]/50"
-                />
+          {sharedPortalId ? (
+            <ClientPortalPage
+              portalId={sharedPortalId}
+              onExitToDeveloper={
+                analysis
+                  ? () => {
+                      setSharedPortalId(null);
+                      if (window.location.search.includes('portal=')) {
+                        window.history.replaceState({}, '', window.location.pathname);
+                      }
+                      setActiveView('portal');
+                    }
+                  : undefined
+              }
+              onSessionUpdated={(session) => {
+                setAnalysis((prev) =>
+                  prev && prev.portalId === session.id ? mergePortalIntoAnalysis(prev, session) : prev
+                );
+                setHasEdits(true);
+              }}
+            />
+          ) : showAuthGate ? (
+            <AuthGateScreen
+              lookupNameByEmail={lookupMockProfileName}
+              onAuthSuccess={handleMockAuthSuccess}
+              onContinueAsGuest={handleContinueAsGuest}
+            />
+          ) : !analysis ? (
+            <IntakeScreen
+              requestText={requestText}
+              onChangeText={setRequestText}
+              onAnalyse={handleAnalyse}
+              onOpenInstantDemo={handleOpenInstantDemo}
+              isAnalysing={isAnalysing}
+              error={analyseError}
+              savedBriefs={savedBriefs}
+              onLoadSavedBrief={handleLoadSavedBrief}
+              isSignedIn={Boolean(user)}
+            />
+          ) : (
+            <div className="flex flex-col gap-5">
+              <div className="rose-glass rounded-2xl px-4 sm:px-5 py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="flex flex-wrap items-center gap-4 min-w-0">
+                  <input
+                    type="text"
+                    value={analysis.title}
+                    onChange={(e) =>
+                      updateAnalysis((prev) => ({ ...prev, title: e.target.value }))
+                    }
+                    maxLength={140}
+                    aria-label="Brief title"
+                    className="font-display text-lg font-semibold text-[#2A1C23] bg-transparent rounded-lg px-2 py-0.5 -mx-2 min-w-[180px] max-w-full focus:bg-white/90 focus:outline-none focus:ring-1 focus:ring-[#7C3A58]/50"
+                  />
 
-                <div
-                  role="status"
-                  aria-live="polite"
-                  className="flex items-center gap-3 px-3 py-1.5 rounded-xl bg-white/80 border border-[#CFA6B8]/55 shrink-0"
-                >
-                  <span className="font-mono-num text-xs font-semibold text-[#2A1C23]">
-                    Readiness {liveReadinessScore}/100
-                  </span>
                   <div
-                    className="w-20 h-1.5 rounded-full bg-[#F3DCE6] overflow-hidden"
-                    aria-hidden="true"
+                    role="status"
+                    aria-live="polite"
+                    className="flex items-center gap-3 px-3 py-1.5 rounded-xl bg-white/80 border border-[#CFA6B8]/55 shrink-0"
                   >
+                    <span className="font-mono-num text-xs font-semibold text-[#2A1C23]">
+                      Readiness {liveReadinessScore}/100
+                    </span>
                     <div
-                      className={`h-full rounded-full transition-all duration-300 ${
-                        liveReadinessScore === 100 ? 'bg-emerald-500' : 'bg-[#7C3A58]'
-                      }`}
-                      style={{ width: `${liveReadinessScore}%` }}
-                    />
+                      className="w-20 h-1.5 rounded-full bg-[#F3DCE6] overflow-hidden"
+                      aria-hidden="true"
+                    >
+                      <div
+                        className={`h-full rounded-full transition-all duration-300 ${
+                          liveReadinessScore === 100 ? 'bg-emerald-500' : 'bg-[#7C3A58]'
+                        }`}
+                        style={{ width: `${liveReadinessScore}%` }}
+                      />
+                    </div>
                   </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleSaveToCloud}
+                    disabled={savingToCloud}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white/90 hover:bg-[#F3DCE6]/70 text-[#2A1C23] border border-[#CFA6B8]/75 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                  >
+                    <Cloud className="w-3.5 h-3.5 text-[#7C3A58]" aria-hidden="true" />
+                    {savingToCloud ? 'Saving…' : analysis.id ? 'Update saved' : 'Save brief'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleCopyFullBrief}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white/90 hover:bg-[#F3DCE6]/70 text-[#2A1C23] border border-[#CFA6B8]/75 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5 text-[#7C3A58]" aria-hidden="true" />
+                    Copy full brief
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleDownloadPdf}
+                    disabled={liveReadinessScore < 100}
+                    title={
+                      liveReadinessScore === 100
+                        ? 'Download verified Requirements PDF'
+                        : 'Reach 100/100 readiness to export the verified Requirements PDF'
+                    }
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                      liveReadinessScore === 100
+                        ? 'bg-[#7C3A58] hover:bg-[#642B45] text-white cursor-pointer shadow-[0_4px_14px_rgba(124,58,88,0.22)]'
+                        : 'bg-[#F3DCE6]/70 text-[#7A636E] border border-[#CFA6B8]/55 cursor-not-allowed'
+                    }`}
+                  >
+                    <FileDown className="w-3.5 h-3.5" aria-hidden="true" />
+                    {liveReadinessScore === 100 ? 'Requirements PDF' : 'PDF at 100'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleRequestNewBrief}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-[#5E4853] hover:text-[#2A1C23] bg-transparent hover:bg-white/65 border border-transparent hover:border-[#CFA6B8]/60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                    New request
+                  </button>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={handleSaveToCloud}
-                  disabled={savingToCloud}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white/90 hover:bg-[#F3DCE6]/70 text-[#2A1C23] border border-[#CFA6B8]/75 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
-                >
-                  <Cloud className="w-3.5 h-3.5 text-[#7C3A58]" aria-hidden="true" />
-                  {savingToCloud ? 'Saving…' : analysis.id ? 'Update saved' : 'Save brief'}
-                </button>
+              <div className="grid grid-cols-1 lg:grid-cols-[360px_minmax(0,1fr)] xl:grid-cols-[390px_minmax(0,1fr)] gap-6 items-start">
+                <ReviewSidebar
+                  analysis={analysis}
+                  activeView={activeView}
+                  activePointId={activePointId}
+                  onSelectView={setActiveView}
+                  onHighlightClick={handleHighlightClick}
+                  onCopyClientQuestions={handleCopyAllQuestions}
+                />
 
-                <button
-                  type="button"
-                  onClick={handleCopyFullBrief}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white/90 hover:bg-[#F3DCE6]/70 text-[#2A1C23] border border-[#CFA6B8]/75 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <Copy className="w-3.5 h-3.5 text-[#7C3A58]" aria-hidden="true" />
-                  Copy full brief
-                </button>
+                <div key={activeView} className="min-w-0 workspace-view-enter">
+                  {activeView === 'overview' && (
+                    <OverviewView
+                      analysis={analysis}
+                      liveScore={liveReadinessScore}
+                      isRunningTrust={isRunningTrust}
+                      onSelectView={setActiveView}
+                      onToggleDeliverable={handleToggleDeliverable}
+                      onDownloadPdf={handleDownloadPdf}
+                      onRefreshTrust={() => void handleRefreshTrust()}
+                      onAddQuestionFromTrust={(text, priority) =>
+                        handleAddDeveloperQuestion(text, priority)
+                      }
+                    />
+                  )}
 
-                <button
-                  type="button"
-                  onClick={handleDownloadPdf}
-                  disabled={liveReadinessScore < 100}
-                  title={
-                    liveReadinessScore === 100
-                      ? 'Download verified Requirements PDF'
-                      : 'Reach 100/100 readiness to export the verified Requirements PDF'
-                  }
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                    liveReadinessScore === 100
-                      ? 'bg-[#7C3A58] hover:bg-[#642B45] text-white cursor-pointer shadow-[0_4px_14px_rgba(124,58,88,0.22)]'
-                      : 'bg-[#F3DCE6]/70 text-[#7A636E] border border-[#CFA6B8]/55 cursor-not-allowed'
-                  }`}
-                >
-                  <FileDown className="w-3.5 h-3.5" aria-hidden="true" />
-                  {liveReadinessScore === 100 ? 'Requirements PDF' : 'PDF at 100'}
-                </button>
+                  {(activeView === 'confirmed' ||
+                    activeView === 'unclear' ||
+                    activeView === 'missing') && (
+                    <PointsView
+                      analysis={analysis}
+                      currentLabel={activeView}
+                      activePointId={activePointId}
+                      onCardClick={handleCardClick}
+                      onChangeLabel={handleChangePointLabel}
+                      onEditText={handleEditPointText}
+                      onDeletePoint={handleDeletePoint}
+                      onAddPoint={handleAddPoint}
+                    />
+                  )}
 
-                <button
-                  type="button"
-                  onClick={handleRequestNewBrief}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-[#5E4853] hover:text-[#2A1C23] bg-transparent hover:bg-white/65 border border-transparent hover:border-[#CFA6B8]/60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                  New request
-                </button>
+                  {activeView === 'deliverables' && (
+                    <DeliverablesView
+                      checklist={analysis.checklist}
+                      onToggleDone={handleToggleDeliverable}
+                      onEditText={handleEditDeliverableText}
+                      onDelete={handleDeleteDeliverable}
+                      onAdd={handleAddDeliverable}
+                    />
+                  )}
+
+                  {activeView === 'questions' && (
+                    <QuestionsView
+                      questions={analysis.questions}
+                      selectedIds={selectedQuestionIds}
+                      onToggleSelect={handleToggleSelectQuestion}
+                      onToggleSelectAll={handleToggleSelectAllQuestions}
+                      onChangeStatus={handleChangeQuestionStatus}
+                      onEditText={handleEditQuestionText}
+                      onAddDeveloperQuestion={(text, priority) =>
+                        handleAddDeveloperQuestion(text, priority)
+                      }
+                      onCopySelected={handleCopySelectedQuestions}
+                      onCopyAll={handleCopyAllQuestions}
+                      onDownloadMarkdown={handleDownloadMarkdown}
+                    />
+                  )}
+
+                  {activeView === 'portal' && (
+                    <PortalView
+                      analysis={analysis}
+                      liveScore={liveReadinessScore}
+                      isSyncingPortal={isSyncingPortal}
+                      onSyncPortal={handleSyncPortal}
+                      onRefreshFromPortal={handleRefreshFromPortal}
+                      onOpenClientPreview={handleOpenClientPreview}
+                      onPostDeveloperQuestion={handlePostDeveloperQuestionToPortal}
+                      onSendDeveloperMessage={handleSendDeveloperMessage}
+                      onChangePointLabel={handleChangePointLabel}
+                      onChangeQuestionStatus={handleChangeQuestionStatus}
+                      onToggleDeliverable={handleToggleDeliverable}
+                      onDownloadPdf={handleDownloadPdf}
+                      onCopyLink={(url) => void copyTextToClipboard(url, 'Client portal link copied')}
+                    />
+                  )}
+                </div>
               </div>
             </div>
-
-            {/* Split-Screen Review Workspace */}
-            <div className="grid grid-cols-1 lg:grid-cols-[360px_minmax(0,1fr)] xl:grid-cols-[390px_minmax(0,1fr)] gap-6 items-start">
-              <ReviewSidebar
-                analysis={analysis}
-                activeView={activeView}
-                activePointId={activePointId}
-                onSelectView={setActiveView}
-                onHighlightClick={handleHighlightClick}
-                onCopyClientQuestions={handleCopyAllQuestions}
-              />
-
-              <div key={activeView} className="min-w-0 workspace-view-enter">
-                {activeView === 'overview' && (
-                  <OverviewView
-                    analysis={analysis}
-                    liveScore={liveReadinessScore}
-                    onSelectView={setActiveView}
-                    onToggleDeliverable={handleToggleDeliverable}
-                    onDownloadPdf={handleDownloadPdf}
-                  />
-                )}
-
-                {(activeView === 'confirmed' ||
-                  activeView === 'unclear' ||
-                  activeView === 'missing') && (
-                  <PointsView
-                    analysis={analysis}
-                    currentLabel={activeView}
-                    activePointId={activePointId}
-                    onCardClick={handleCardClick}
-                    onChangeLabel={handleChangePointLabel}
-                    onEditText={handleEditPointText}
-                    onDeletePoint={handleDeletePoint}
-                    onAddPoint={handleAddPoint}
-                  />
-                )}
-
-                {activeView === 'deliverables' && (
-                  <DeliverablesView
-                    checklist={analysis.checklist}
-                    onToggleDone={handleToggleDeliverable}
-                    onEditText={handleEditDeliverableText}
-                    onDelete={handleDeleteDeliverable}
-                    onAdd={handleAddDeliverable}
-                  />
-                )}
-
-                {activeView === 'questions' && (
-                  <QuestionsView
-                    questions={analysis.questions}
-                    selectedIds={selectedQuestionIds}
-                    onToggleSelect={handleToggleSelectQuestion}
-                    onToggleSelectAll={handleToggleSelectAllQuestions}
-                    onChangeStatus={handleChangeQuestionStatus}
-                    onEditText={handleEditQuestionText}
-                    onCopySelected={handleCopySelectedQuestions}
-                    onCopyAll={handleCopyAllQuestions}
-                    onDownloadMarkdown={handleDownloadMarkdown}
-                  />
-                )}
-              </div>
-            </div>
-          </div>
-        )}
+          )}
         </div>
       </main>
 
-      {/* Modals & Drawers */}
       <ConfirmModal
         open={confirmClearOpen}
         title="Start a new request?"
@@ -937,7 +1013,6 @@ export default function App() {
         onDelete={handleDeleteSavedBrief}
       />
 
-      {/* Toast Notification */}
       <div
         role="status"
         aria-live="polite"

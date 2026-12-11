@@ -1,4 +1,4 @@
-import type { BriefAnalysis } from '../types/brief';
+import type { BriefAnalysis, TrustAnalysisResult } from '../types/brief';
 
 interface AnalyseServerResponse {
   title: string;
@@ -7,6 +7,7 @@ interface AnalyseServerResponse {
   points: BriefAnalysis['points'];
   questions: BriefAnalysis['questions'];
   checklist: BriefAnalysis['checklist'];
+  trust?: TrustAnalysisResult | null;
   error?: string;
 }
 
@@ -33,5 +34,32 @@ export async function analyseClientRequest(requestText: string): Promise<BriefAn
     points: Array.isArray(payload.points) ? payload.points : [],
     questions: Array.isArray(payload.questions) ? payload.questions : [],
     checklist: Array.isArray(payload.checklist) ? payload.checklist : [],
+    trust: payload.trust ?? null,
+    messages: [],
+    clientRating: null,
+    clientConfirmedAt: null,
   };
+}
+
+export async function runTrustRulesAnalysis(
+  analysis: Pick<BriefAnalysis, 'request_text' | 'points' | 'questions' | 'checklist'>
+): Promise<TrustAnalysisResult> {
+  const response = await fetch('/api/trust/analyze', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      requestText: analysis.request_text,
+      requirements: analysis.points,
+      questions: analysis.questions,
+      checklist: analysis.checklist,
+    }),
+  });
+
+  const payload = (await response.json().catch(() => ({}))) as TrustAnalysisResult & {
+    error?: string;
+  };
+  if (!response.ok) {
+    throw new Error(payload.error || 'Could not run Trust & Rules check.');
+  }
+  return payload;
 }
