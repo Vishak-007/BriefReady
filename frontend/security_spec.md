@@ -6,7 +6,8 @@
 3. `ownerId`, `createdAt`, `requestText`, and `initialReadinessScore` are immutable after document creation.
 4. `createdAt` on create and `updatedAt` on create/update must strictly equal `request.time`.
 5. String fields (`title <= 160`, `requestText <= 12000`) and arrays (`points <= 60`, `questions <= 40`, `checklist <= 60`) are strictly bounded against Denial-of-Wallet resource exhaustion.
-6. Only the document owner may `get`, `list`, `create`, `update`, or `delete` their briefs. No blanket reads or cross-user access exist.
+6. The optional `brief` map may hold only `title` (`<= 160`), `summary` (`<= 600`) and `sections`, a list of exactly 6 maps. Each section may hold only `heading` (`<= 60`), `status` (one of `Confirmed`, `Partly confirmed`, `To be confirmed`), `content` (`<= 2000`) and `to_confirm` (`<= 20` strings).
+7. Only the document owner may `get`, `list`, `create`, `update`, or `delete` their briefs. No blanket reads or cross-user access exist.
 
 ## Dirty Dozen Adversarial Payloads (Must All Be Denied)
 1. **Unauthenticated Read**: `get /briefs/brief_1` with `auth == null` -> `PERMISSION_DENIED`.
@@ -21,3 +22,4 @@
 10. **Value Poisoning**: Owner updates `readinessScore` to `"100"` (string) or `999` (out of 0..100) -> `PERMISSION_DENIED`.
 11. **Array Exhaustion**: Create/update with 65 items in `points` (> 60 limit) or non-map element `[ "bad" ]` -> `PERMISSION_DENIED`.
 12. **Cross-User Delete**: User B attempts `delete /briefs/brief_owner_A` -> `PERMISSION_DENIED`.
+13. **Brief Shape Poisoning**: Create/update with `brief.isAdmin: true`, 7 sections, a section `status: "Approved"`, or 3,000-char section `content` -> `PERMISSION_DENIED`.

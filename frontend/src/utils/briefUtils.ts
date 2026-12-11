@@ -2,6 +2,7 @@ import type {
   BriefAnalysis,
   BriefPoint,
   ClientQuestion,
+  ProjectBrief,
   QuestionPriority,
   RequirementLabel,
 } from '../types/brief';
@@ -85,6 +86,30 @@ export function getPrioritizedQuestions(
     .sort((a, b) => PRIORITY_RANK[a.question.priority] - PRIORITY_RANK[b.question.priority]);
 }
 
+const PRIORITY_LABEL: Record<QuestionPriority, string> = {
+  high: 'Critical',
+  medium: 'Important',
+  low: 'Nice to have',
+};
+
+export function formatQuestionPriority(priority: QuestionPriority): string {
+  return PRIORITY_LABEL[priority] ?? priority;
+}
+
+/**
+ * Joins questions into one numbered message the freelancer can paste to the client.
+ * Answer options go on an indented line under their question; "why it matters" is freelancer-only and left out.
+ */
+export function formatQuestionsForClient(questions: ClientQuestion[]): string {
+  return questions
+    .map((question, idx) => {
+      const line = `${idx + 1}. ${question.text.trim()}`;
+      const options = (question.options ?? []).filter((o) => o.trim());
+      return options.length ? `${line}\n   Options: ${options.join(' / ')}` : line;
+    })
+    .join('\n\n');
+}
+
 export function isQuestionResolved(status: ClientQuestion['status']): boolean {
   return status === 'answered' || status === 'approved';
 }
@@ -131,6 +156,19 @@ export function getReadinessBlockers(analysis: BriefAnalysis): {
   };
 }
 
+/** The written brief as markdown: summary, then each section with its status and open items. Empty if there is no brief. */
+export function formatProjectBriefMarkdown(brief: ProjectBrief | undefined, headingLevel = 3): string {
+  if (!brief || brief.sections.length === 0) return '';
+  const hashes = '#'.repeat(headingLevel);
+  const sections = brief.sections.map((section) => {
+    const toConfirm = section.to_confirm.length
+      ? `\n\n**To confirm:**\n${section.to_confirm.map((item) => `- ${item}`).join('\n')}`
+      : '';
+    return `${hashes} ${section.heading} — ${section.status}\n\n${section.content.trim()}${toConfirm}`;
+  });
+  return [`**${brief.title}**`, '', brief.summary, '', sections.join('\n\n')].join('\n');
+}
+
 export function formatFullBriefText(analysis: BriefAnalysis, liveScore: number): string {
   const formatGroup = (lbl: RequirementLabel, title: string) => {
     const list = analysis.points.filter((p) => p.label === lbl);
@@ -153,12 +191,19 @@ export function formatFullBriefText(analysis: BriefAnalysis, liveScore: number):
     : '- None';
 
   const questionsTxt = getPrioritizedQuestions(analysis.questions)
-    .map(({ question }, i) => `${i + 1}. (${question.priority.toUpperCase()}) ${question.text} [${question.status}]`)
+    .map(
+      ({ question }, i) =>
+        `${i + 1}. (${formatQuestionPriority(question.priority).toUpperCase()}) ${question.text}` +
+        `${question.options?.length ? ` (Options: ${question.options.join(' / ')})` : ''} [${question.status}]`
+    )
     .join('\n');
+
+  const briefText = formatProjectBriefMarkdown(analysis.brief);
 
   return [
     `${analysis.title.toUpperCase()} — PROJECT BRIEF (Readiness Score: ${liveScore}/100)`,
     '',
+    ...(briefText ? ['PROJECT BRIEF:', briefText, ''] : []),
     formatGroup('confirmed', 'CONFIRMED REQUIREMENTS'),
     '',
     formatGroup('unclear', 'UNCLEAR WORDING (NEEDS CLARIFICATION)'),
@@ -206,7 +251,9 @@ export function buildClientClarificationMarkdown(
     ? questionsToInclude
         .map(
           ({ question }, index) =>
-            `${index + 1}. **[${question.priority.toUpperCase()}]** ${question.text}\n\n   [Client Answer]: ______________________________`
+            `${index + 1}. **[${formatQuestionPriority(question.priority).toUpperCase()}]** ${question.text}` +
+            `${question.options?.length ? `\n\n   _Options: ${question.options.join(' / ')}_` : ''}` +
+            `\n\n   [Client Answer]: ______________________________`
         )
         .join('\n\n')
     : '- None';
@@ -217,6 +264,7 @@ export function buildClientClarificationMarkdown(
     '## Project summary (original client request)',
     requestSummary,
     '',
+    ...(analysis.brief ? ['## Project brief', formatProjectBriefMarkdown(analysis.brief), ''] : []),
     '## Readiness',
     `**Readiness score:** ${liveScore}/100`,
     '',

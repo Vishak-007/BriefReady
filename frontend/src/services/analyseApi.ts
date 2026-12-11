@@ -8,6 +8,9 @@ interface AnalyseServerResponse {
   questions: BriefAnalysis['questions'];
   checklist: BriefAnalysis['checklist'];
   trust?: TrustAnalysisResult | null;
+  vague_terms?: BriefAnalysis['vague_terms'];
+  website_checklist?: BriefAnalysis['website_checklist'];
+  brief?: BriefAnalysis['brief'];
   error?: string;
 }
 
@@ -38,6 +41,12 @@ export async function analyseClientRequest(requestText: string): Promise<BriefAn
     messages: [],
     clientRating: null,
     clientConfirmedAt: null,
+    vague_terms: Array.isArray(payload.vague_terms) ? payload.vague_terms : [],
+    website_checklist: Array.isArray(payload.website_checklist) ? payload.website_checklist : [],
+    brief:
+      payload.brief && Array.isArray(payload.brief.sections) && payload.brief.sections.length > 0
+        ? payload.brief
+        : undefined,
   };
 }
 

@@ -48,6 +48,10 @@
           "type": "array",
           "description": "Bounded list (max 60) of confirmed deliverables checklist items."
         },
+        "brief": {
+          "type": "object",
+          "description": "Optional written project brief: title (max 160), summary (max 600) and exactly 6 sections, each with heading (max 60), status (Confirmed | Partly confirmed | To be confirmed), content (max 2000) and to_confirm (max 20 strings)."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",

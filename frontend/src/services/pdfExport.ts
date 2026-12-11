@@ -1,7 +1,7 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import type { BriefAnalysis } from '../types/brief';
-import { getPrioritizedQuestions, getVerifiedQuote } from '../utils/briefUtils';
+import { formatQuestionPriority, getPrioritizedQuestions, getVerifiedQuote } from '../utils/briefUtils';
 
 type RGB = [number, number, number];
 
@@ -210,6 +210,8 @@ export function generateRequirementsPdf(analysis: BriefAnalysis, liveScore: numb
     question.clientAnswer
       ? `${question.text}\nClient Answer: ${question.clientAnswer}`
       : question.text,
+    formatQuestionPriority(question.priority),
+    question.options?.length ? `${question.text}\nOptions: ${question.options.join(' / ')}` : question.text,
     formatQuestionStatus(question.status),
   ]);
 
