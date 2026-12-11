@@ -4,10 +4,31 @@ import {
   buildSourceHighlightSegments,
   computeReadinessScore,
   formatFullBriefText,
+  formatQuestionsForClient,
   getVerifiedQuote,
 } from '../utils/briefUtils';
 
 describe('BriefReady core utilities', () => {
+  it('joins questions into one numbered client message, with options but without freelancer notes', () => {
+    const message = formatQuestionsForClient([
+      {
+        id: 'q1',
+        point_id: null,
+        text: 'Roughly what budget do you have in mind?',
+        priority: 'high',
+        status: 'pending',
+        options: ['Under ₹20k', '₹20k–50k'],
+        why_it_matters: 'Budget sets the scope.',
+      },
+      { id: 'q2', point_id: null, text: 'Who will write the website text?', priority: 'medium', status: 'pending' },
+    ]);
+
+    expect(message).toBe(
+      '1. Roughly what budget do you have in mind?\n   Options: Under ₹20k / ₹20k–50k\n\n2. Who will write the website text?'
+    );
+    expect(message).not.toContain('Budget sets the scope.');
+  });
+
   it('verifies exact substring quotes and rejects mismatched offsets', () => {
     const sample = createBakerySampleAnalysis();
     const first = sample.points[0];

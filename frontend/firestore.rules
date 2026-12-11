@@ -26,6 +26,41 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function isValidBriefSection(section) {
+      return section is map
+      && section.keys().hasAll(['heading', 'status', 'content', 'to_confirm'])
+      && section.keys().hasOnly(['heading', 'status', 'content', 'to_confirm'])
+      && section.heading is string
+      && section.heading.size() >= 1
+      && section.heading.size() <= 60
+      && section.status in ['Confirmed', 'Partly confirmed', 'To be confirmed']
+      && section.content is string
+      && section.content.size() <= 2000
+      && section.to_confirm is list
+      && section.to_confirm.size() <= 20
+      && (section.to_confirm.size() == 0 || section.to_confirm[0] is string);
+    }
+
+    // The written project brief: optional, so briefs saved before it existed stay valid.
+    function isValidProjectBrief(projectBrief) {
+      return projectBrief is map
+      && projectBrief.keys().hasAll(['title', 'summary', 'sections'])
+      && projectBrief.keys().hasOnly(['title', 'summary', 'sections'])
+      && projectBrief.title is string
+      && projectBrief.title.size() >= 1
+      && projectBrief.title.size() <= 160
+      && projectBrief.summary is string
+      && projectBrief.summary.size() <= 600
+      && projectBrief.sections is list
+      && projectBrief.sections.size() == 6
+      && isValidBriefSection(projectBrief.sections[0])
+      && isValidBriefSection(projectBrief.sections[1])
+      && isValidBriefSection(projectBrief.sections[2])
+      && isValidBriefSection(projectBrief.sections[3])
+      && isValidBriefSection(projectBrief.sections[4])
+      && isValidBriefSection(projectBrief.sections[5]);
+    }
+
     function isValidBrief(data) {
       return data.keys().hasAll([
         'ownerId',
@@ -50,9 +85,11 @@ service cloud.firestore {
         'points',
         'questions',
         'checklist',
+        'brief',
         'createdAt',
         'updatedAt'
       ])
+      && (!data.keys().hasAny(['brief']) || isValidProjectBrief(data.brief))
       && data.ownerId is string
       && isValidId(data.ownerId)
       && data.ownerId == request.auth.uid
@@ -112,6 +149,7 @@ service cloud.firestore {
           'points',
           'questions',
           'checklist',
+          'brief',
           'updatedAt'
         ]);
 

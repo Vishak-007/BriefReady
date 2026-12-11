@@ -32,4 +32,27 @@ describe('Firestore security rules static invariants (Dirty Dozen coverage)', ()
     expect(content).toContain('incoming().updatedAt == request.time');
     expect(content).toContain('incoming().diff(existing()).affectedKeys().hasOnly(');
   });
+
+  it('keeps the written project brief optional and strictly shaped', () => {
+    const content = readFileSync(rulesPath, 'utf8');
+
+    // Optional: briefs saved before the brief writer existed stay valid.
+    expect(content).toContain("(!data.keys().hasAny(['brief']) || isValidProjectBrief(data.brief))");
+
+    // Key allowlists on the brief and on every section.
+    expect(content).toContain("projectBrief.keys().hasOnly(['title', 'summary', 'sections'])");
+    expect(content).toContain("section.keys().hasOnly(['heading', 'status', 'content', 'to_confirm'])");
+
+    // Exactly 6 sections, each one validated.
+    expect(content).toContain('projectBrief.sections.size() == 6');
+    for (let i = 0; i < 6; i++) {
+      expect(content).toContain(`isValidBriefSection(projectBrief.sections[${i}])`);
+    }
+
+    // Bounds and enum.
+    expect(content).toContain("section.status in ['Confirmed', 'Partly confirmed', 'To be confirmed']");
+    expect(content).toContain('section.content.size() <= 2000');
+    expect(content).toContain('section.to_confirm.size() <= 20');
+    expect(content).toContain('projectBrief.summary.size() <= 600');
+  });
 });

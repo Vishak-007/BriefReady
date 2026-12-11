@@ -41,6 +41,7 @@ import {
   buildClientClarificationMarkdown,
   computeReadinessScore,
   formatFullBriefText,
+  formatQuestionsForClient,
   getPrioritizedQuestions,
 } from './utils/briefUtils';
 
@@ -387,6 +388,20 @@ export default function App() {
     }));
   };
 
+  const handleEditBriefSection = (index: number, content: string) => {
+    updateAnalysis((prev) =>
+      prev.brief
+        ? {
+            ...prev,
+            brief: {
+              ...prev.brief,
+              sections: prev.brief.sections.map((section, i) => (i === index ? { ...section, content } : section)),
+            },
+          }
+        : prev
+    );
+  };
+
   const handleEditDeliverableText = (id: string, text: string) => {
     updateAnalysis((prev) => ({
       ...prev,
@@ -450,25 +465,19 @@ export default function App() {
       showToast('No client questions to copy');
       return;
     }
-    const sorted = getPrioritizedQuestions(analysis.questions);
-    const formatted = sorted
-      .map(({ question }, idx) => `${idx + 1}. ${question.text}`)
-      .join('\n');
-    void copyTextToClipboard(formatted, 'All client questions copied');
+    const sorted = getPrioritizedQuestions(analysis.questions).map(({ question }) => question);
+    void copyTextToClipboard(formatQuestionsForClient(sorted), 'All client questions copied');
   };
 
   const handleCopySelectedQuestions = () => {
     if (!analysis) return;
     const selectedSet = new Set(selectedQuestionIds);
-    const selected = getPrioritizedQuestions(analysis.questions).filter(({ question }) =>
-      selectedSet.has(question.id)
-    );
+    const selected = getPrioritizedQuestions(analysis.questions)
+      .map(({ question }) => question)
+      .filter((question) => selectedSet.has(question.id));
     if (selected.length === 0) return;
-    const formatted = selected
-      .map(({ question }, idx) => `${idx + 1}. ${question.text}`)
-      .join('\n');
     void copyTextToClipboard(
-      formatted,
+      formatQuestionsForClient(selected),
       `${selected.length} selected question${selected.length === 1 ? '' : 's'} copied`
     );
   };
@@ -869,6 +878,7 @@ export default function App() {
                     onSelectView={setActiveView}
                     onToggleDeliverable={handleToggleDeliverable}
                     onDownloadPdf={handleDownloadPdf}
+                    onEditBriefSection={handleEditBriefSection}
                   />
                 )}
 
