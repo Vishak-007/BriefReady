@@ -2,9 +2,6 @@ import type React from 'react';
 import { useState } from 'react';
 import { CheckCheck, Copy, Download, Plus } from 'lucide-react';
 import type { ClientQuestion, QuestionPriority, QuestionStatus } from '../types/brief';
-import { getPrioritizedQuestions } from '../utils/briefUtils';
-import { CheckCheck, Copy, Download } from 'lucide-react';
-import type { ClientQuestion, QuestionStatus } from '../types/brief';
 import { formatQuestionPriority, getPrioritizedQuestions } from '../utils/briefUtils';
 import { CustomSelect, type SelectOption } from './CustomSelect';
 
@@ -182,7 +179,6 @@ export function QuestionsView({
                   </div>
                 )}
 
-                <div className="pt-2 border-t border-[#F3DCE6] flex items-center justify-between text-xs">
                 {q.options && q.options.length > 0 && (
                   <ul aria-label={`Answer options for question ${idx + 1}`} className="flex flex-wrap gap-1.5">
                     {q.options.map((option) => (
@@ -197,21 +193,24 @@ export function QuestionsView({
                 )}
 
                 <div className="pt-2 border-t border-[#F3DCE6] flex flex-col gap-1 text-xs">
-                  <span
-                    className={`font-semibold ${
-                      q.priority === 'high'
-                        ? 'text-[#7C3A58]'
-                        : q.priority === 'medium'
-                          ? 'text-amber-900'
-                          : 'text-[#7A636E]'
-                    }`}
-                  >
-                    {formatQuestionPriority(q.priority)}
-                  </span>
-                  {q.author === 'developer' && (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#F3DCE6] text-[#4A1D32]">
-                      Developer
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`font-semibold ${
+                        q.priority === 'high'
+                          ? 'text-[#7C3A58]'
+                          : q.priority === 'medium'
+                            ? 'text-amber-900'
+                            : 'text-[#7A636E]'
+                      }`}
+                    >
+                      {formatQuestionPriority(q.priority)}
                     </span>
+                    {q.author === 'developer' && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#F3DCE6] text-[#4A1D32]">
+                        Developer
+                      </span>
+                    )}
+                  </div>
                   {q.why_it_matters && (
                     <p className="text-[#7A636E] leading-snug">
                       <span className="sr-only">Why it matters (not sent to the client): </span>
