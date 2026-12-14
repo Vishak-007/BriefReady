@@ -18,7 +18,11 @@ describe('Firestore security rules static invariants (Dirty Dozen coverage)', ()
     expect(content).toContain('function isValidBrief(data)');
     expect(content).toContain('data.keys().hasAll(');
     expect(content).toContain('data.keys().hasOnly(');
-    expect(content).toContain('request.auth.token.email_verified == true');
+    // Any signed-in user may write their own briefs; email verification is deliberately not required.
+    expect(content).not.toContain('email_verified');
+    expect(content).toContain('allow create: if isSignedIn()');
+    expect(content).toContain('allow update: if isSignedIn()');
+    expect(content).toContain('allow delete: if isSignedIn()');
 
     // Pillar 5: Bounded array guards
     expect(content).toContain('data.points.size() <= 60');

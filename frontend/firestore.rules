@@ -22,10 +22,6 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
-    }
-
     function isValidBriefSection(section) {
       return section is map
       && section.keys().hasAll(['heading', 'status', 'content', 'to_confirm'])
@@ -127,13 +123,13 @@ service cloud.firestore {
       allow list: if isSignedIn()
         && existing().ownerId == request.auth.uid;
 
-      allow create: if isVerifiedUser()
+      allow create: if isSignedIn()
         && isValidId(briefId)
         && isValidBrief(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
-      allow update: if isVerifiedUser()
+      allow update: if isSignedIn()
         && isValidId(briefId)
         && isValidBrief(incoming())
         && existing().ownerId == request.auth.uid
@@ -153,7 +149,7 @@ service cloud.firestore {
           'updatedAt'
         ]);
 
-      allow delete: if isVerifiedUser()
+      allow delete: if isSignedIn()
         && isValidId(briefId)
         && existing().ownerId == request.auth.uid;
     }

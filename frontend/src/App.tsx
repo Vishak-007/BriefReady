@@ -5,6 +5,7 @@ import {
   Copy,
   FileDown,
   FolderOpen,
+  Hourglass,
   LogIn,
   LogOut,
   RotateCcw,
@@ -25,8 +26,11 @@ import { createBakerySampleAnalysis } from './data/samples';
 import { useAmbientEffects } from './hooks/useAmbientEffects';
 import {
   clearLocalDraft,
+  clearTemporaryWorkspace,
+  isTemporaryWorkspaceActive,
   loadLocalDraft,
   loadMockAuthSession,
+  loadTemporaryDraft,
   lookupMockProfileName,
   saveMockAuthSession,
   usePersistDraft,
@@ -88,7 +92,14 @@ function mergePortalIntoAnalysis(prev: BriefAnalysis, session: PortalSessionDto)
 }
 
 export default function App() {
-  const initialDraft = useMemo(() => loadLocalDraft(), []);
+  // A temporary workspace started in this tab survives a refresh; otherwise load the device's saved draft.
+  const startedTemporary = useMemo(() => isTemporaryWorkspaceActive(), []);
+  const initialDraft = useMemo(
+    () => (startedTemporary ? loadTemporaryDraft() : loadLocalDraft()),
+    [startedTemporary]
+  );
+  const [isTemporary, setIsTemporary] = useState(startedTemporary);
+  const [confirmExitTemporaryOpen, setConfirmExitTemporaryOpen] = useState(false);
   const [sharedPortalId, setSharedPortalId] = useState<string | null>(() =>
     getInitialPortalIdFromUrl()
   );
@@ -110,7 +121,9 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [mockUser, setMockUser] = useState<MockAuthUser | null>(() => loadMockAuthSession());
-  const [guestEntered, setGuestEntered] = useState<boolean>(() => Boolean(loadMockAuthSession()));
+  const [guestEntered, setGuestEntered] = useState<boolean>(
+    () => Boolean(loadMockAuthSession()) || startedTemporary
+  );
   const [authGateOpen, setAuthGateOpen] = useState(false);
   const [savedBriefs, setSavedBriefs] = useState<SavedBriefSummary[]>([]);
   const [loadingBriefs, setLoadingBriefs] = useState(false);
@@ -128,7 +141,7 @@ export default function App() {
   }, []);
 
   useAmbientEffects(spotlightRef, handsBackdropRef);
-  usePersistDraft(requestText, analysis, hasEdits);
+  usePersistDraft(requestText, analysis, hasEdits, isTemporary);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
@@ -404,6 +417,11 @@ export default function App() {
   // Client Portal synchronization & communication handlers
   const handleSyncPortal = async (): Promise<string | null> => {
     if (!analysis) return null;
+    // Sharing a portal stores the brief on the server, so it is not available in a temporary workspace.
+    if (isTemporary) {
+      showToast('Sign in to share a client portal. Temporary workspaces are not stored.');
+      return null;
+    }
     setIsSyncingPortal(true);
     try {
       const session = await syncPortalSession(analysis, liveReadinessScore);
@@ -544,7 +562,9 @@ export default function App() {
     setRequestText('');
     setAnalyseError(null);
     setConfirmClearOpen(false);
-    clearLocalDraft();
+    // In a temporary workspace only this tab's space is emptied (the persist hook does that);
+    // the device's saved draft belongs to the signed-in workspace and is left alone.
+    if (!isTemporary) clearLocalDraft();
     showToast('Session cleared');
   };
 
@@ -568,16 +588,67 @@ export default function App() {
   };
 
   const handleMockAuthSuccess = (nextUser: MockAuthUser, mode: AuthMode) => {
+    const carriedOverWork = isTemporary && Boolean(analysis || requestText.trim());
+    if (isTemporary) {
+      // Signing in from a temporary workspace keeps the current work; from now on it is a normal draft.
+      setIsTemporary(false);
+      clearTemporaryWorkspace();
+    }
     setMockUser(nextUser);
     saveMockAuthSession(nextUser);
     setGuestEntered(true);
     setAuthGateOpen(false);
-    showToast(mode === 'signup' ? 'Account created — welcome to BriefReady' : 'Signed in to BriefReady');
+    showToast(
+      carriedOverWork
+        ? 'Signed in — your temporary work is kept and can now be saved'
+        : mode === 'signup'
+          ? 'Account created — welcome to BriefReady'
+          : 'Signed in to BriefReady'
+    );
   };
 
-  const handleContinueAsGuest = () => {
+  /** Opens a temporary workspace: no sign-in, nothing stored, gone when the tab closes. */
+  const handleStartTemporaryWorkspace = () => {
+    if (!isTemporary) {
+      // Start empty, without touching the device's saved draft.
+      setRequestText('');
+      setAnalysis(null);
+      setHasEdits(false);
+      setActiveView('overview');
+      setActivePointId(null);
+      setSelectedQuestionIds([]);
+      setAnalyseError(null);
+      setIsTemporary(true);
+      showToast('Temporary workspace — nothing will be saved');
+    }
     setGuestEntered(true);
     setAuthGateOpen(false);
+  };
+
+  /** Discards the temporary workspace and returns to the sign-in screen. */
+  const exitTemporaryWorkspaceNow = () => {
+    clearTemporaryWorkspace();
+    const saved = loadLocalDraft();
+    setRequestText(saved.requestText);
+    setAnalysis(saved.analysis);
+    setHasEdits(saved.hasEdits);
+    setActiveView('overview');
+    setActivePointId(null);
+    setSelectedQuestionIds([]);
+    setAnalyseError(null);
+    setIsTemporary(false);
+    setGuestEntered(false);
+    setAuthGateOpen(false);
+    setConfirmExitTemporaryOpen(false);
+    showToast('Temporary workspace discarded');
+  };
+
+  const handleExitTemporaryWorkspace = () => {
+    if (analysis || requestText.trim()) {
+      setConfirmExitTemporaryOpen(true);
+    } else {
+      exitTemporaryWorkspaceNow();
+    }
   };
 
   const handleSignOut = async () => {
@@ -597,6 +668,10 @@ export default function App() {
 
   const handleSaveToCloud = async () => {
     if (!analysis) return;
+    if (isTemporary) {
+      showToast('Sign in to save. Temporary workspaces are not stored.');
+      return;
+    }
     if (!user) {
       await handleSignIn();
       if (!auth.currentUser) return;
@@ -716,15 +791,17 @@ export default function App() {
                 >
                   Questions
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveView('portal')}
-                  className={`hover:text-[#2A1C23] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    activeView === 'portal' ? 'text-[#7C3A58] font-semibold' : ''
-                  }`}
-                >
-                  Client Portal
-                </button>
+                {!isTemporary && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveView('portal')}
+                    className={`hover:text-[#2A1C23] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      activeView === 'portal' ? 'text-[#7C3A58] font-semibold' : ''
+                    }`}
+                  >
+                    Client Portal
+                  </button>
+                )}
               </>
             ) : (
               <span className="text-xs text-[#5E4853] whitespace-nowrap">
@@ -764,6 +841,33 @@ export default function App() {
                 >
                   <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
                   Sign out
+                </button>
+              </>
+            ) : !sharedPortalId && !showAuthGate && isTemporary ? (
+              <>
+                <span
+                  title="Nothing in this workspace is saved. It disappears when you close this tab."
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-amber-900 bg-amber-50/90 border border-amber-300/80 whitespace-nowrap shrink-0"
+                >
+                  <Hourglass className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span className="hidden sm:inline">Temporary workspace · not saved</span>
+                  <span className="sm:hidden">Temporary</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setAuthGateOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-white bg-[#7C3A58] hover:bg-[#642B45] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
+                  Sign in to keep work
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExitTemporaryWorkspace}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium text-[#5E4853] hover:text-[#2A1C23] hover:bg-white/65 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                  Exit
                 </button>
               </>
             ) : !sharedPortalId && !showAuthGate ? (
@@ -810,7 +914,8 @@ export default function App() {
             <AuthGateScreen
               lookupNameByEmail={lookupMockProfileName}
               onAuthSuccess={handleMockAuthSuccess}
-              onContinueAsGuest={handleContinueAsGuest}
+              onStartTemporaryWorkspace={handleStartTemporaryWorkspace}
+              isTemporaryWorkspaceOpen={isTemporary}
             />
           ) : !analysis ? (
             <IntakeScreen
@@ -862,15 +967,17 @@ export default function App() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={handleSaveToCloud}
-                    disabled={savingToCloud}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white/90 hover:bg-[#F3DCE6]/70 text-[#2A1C23] border border-[#CFA6B8]/75 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
-                  >
-                    <Cloud className="w-3.5 h-3.5 text-[#7C3A58]" aria-hidden="true" />
-                    {savingToCloud ? 'Saving…' : analysis.id ? 'Update saved' : 'Save brief'}
-                  </button>
+                  {!isTemporary && (
+                    <button
+                      type="button"
+                      onClick={handleSaveToCloud}
+                      disabled={savingToCloud}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white/90 hover:bg-[#F3DCE6]/70 text-[#2A1C23] border border-[#CFA6B8]/75 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                    >
+                      <Cloud className="w-3.5 h-3.5 text-[#7C3A58]" aria-hidden="true" />
+                      {savingToCloud ? 'Saving…' : analysis.id ? 'Update saved' : 'Save brief'}
+                    </button>
+                  )}
 
                   <button
                     type="button"

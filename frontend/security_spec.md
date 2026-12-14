@@ -2,7 +2,7 @@
 
 ## Data Invariants
 1. Every document in `/briefs/{briefId}` must have a valid alphanumeric/underscore/hyphen document ID (`<= 128` chars) and an `ownerId` strictly matching `request.auth.uid`.
-2. Writes require an authenticated user with a verified email (`request.auth.token.email_verified == true`).
+2. Writes require an authenticated user (`request.auth != null`). Email verification is not required; ownership checks (invariant 1 and 7) still limit every write to the user's own briefs.
 3. `ownerId`, `createdAt`, `requestText`, and `initialReadinessScore` are immutable after document creation.
 4. `createdAt` on create and `updatedAt` on create/update must strictly equal `request.time`.
 5. String fields (`title <= 160`, `requestText <= 12000`) and arrays (`points <= 60`, `questions <= 40`, `checklist <= 60`) are strictly bounded against Denial-of-Wallet resource exhaustion.
@@ -14,7 +14,7 @@
 2. **Cross-User Read**: User B attempts `get /briefs/brief_owner_A` -> `PERMISSION_DENIED`.
 3. **Unscoped List Scrape**: User B attempts `list /briefs` without matching `ownerId == B` -> `PERMISSION_DENIED`.
 4. **Identity Spoofing on Create**: User A creates `/briefs/brief_2` with `ownerId: "user_B"` -> `PERMISSION_DENIED`.
-5. **Unverified Email Write**: Authenticated user with `email_verified: false` attempts create -> `PERMISSION_DENIED`.
+5. **Unauthenticated Write**: Create with `auth == null` -> `PERMISSION_DENIED`. (A signed-in user with an unverified email is allowed to write their own briefs.)
 6. **Shadow / Ghost Field Injection**: Create payload includes extra key `isAdmin: true` -> `PERMISSION_DENIED`.
 7. **ID Poisoning**: Create with 200-char or symbol-injected `{briefId}` (`brief$bad/id`) -> `PERMISSION_DENIED`.
 8. **Backdated Timestamp Forgery**: Create with client-chosen `createdAt` != `request.time` -> `PERMISSION_DENIED`.
