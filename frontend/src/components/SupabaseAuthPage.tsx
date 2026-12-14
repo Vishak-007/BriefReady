@@ -1,6 +1,6 @@
 import type React from 'react';
 import { useState } from 'react';
-import { AlertCircle, ArrowRight, Eye, EyeOff, Info, Loader2 } from 'lucide-react';
+import { AlertCircle, ArrowRight, Eye, EyeOff, Info, Loader2, Zap } from 'lucide-react';
 import type { User } from '@supabase/supabase-js';
 import {
   isSupabaseConfigured,
@@ -13,11 +13,12 @@ export type AuthMode = 'signin' | 'signup';
 
 interface SupabaseAuthPageProps {
   onAuthenticated: (user: User, mode: AuthMode) => void;
+  onQuickLogin?: () => void;
 }
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export function SupabaseAuthPage({ onAuthenticated }: SupabaseAuthPageProps) {
+export function SupabaseAuthPage({ onAuthenticated, onQuickLogin }: SupabaseAuthPageProps) {
   const [mode, setMode] = useState<AuthMode>('signin');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -300,6 +301,23 @@ export function SupabaseAuthPage({ onAuthenticated }: SupabaseAuthPageProps) {
             )}
           </button>
         </form>
+
+        {onQuickLogin && (
+          <div className="mt-6 pt-5 border-t border-[#CFA6B8]/40">
+            <button
+              type="button"
+              onClick={onQuickLogin}
+              disabled={submitting}
+              className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold text-[#4A1D32] bg-[#F3DCE6]/85 hover:bg-[#E8C4D4] border border-[#CFA6B8]/80 transition-all cursor-pointer disabled:opacity-60"
+            >
+              <Zap className="w-4 h-4 text-[#6B2146]" aria-hidden="true" />
+              Quick Login (No account needed)
+            </button>
+            <p className="mt-2 text-center text-[11px] text-[#7A636E]">
+              Enter the workspace immediately without credentials. Briefs save locally in this browser.
+            </p>
+          </div>
+        )}
       </section>
     </div>
   );

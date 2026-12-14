@@ -25,7 +25,12 @@ import { createBakerySampleAnalysis } from './data/samples';
 import { useAmbientEffects } from './hooks/useAmbientEffects';
 import {
   clearLocalDraft,
+  deleteLocalSavedBrief,
   loadLocalDraft,
+  loadLocalSavedBriefs,
+  loadQuickAccessSession,
+  saveQuickAccessSession,
+  upsertLocalSavedBrief,
   usePersistDraft,
 } from './hooks/useBriefDraft';
 import { analyseClientRequest, runTrustRulesAnalysis } from './services/analyseApi';
@@ -107,6 +112,7 @@ export default function App() {
 
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const [quickAccess, setQuickAccess] = useState<boolean>(() => loadQuickAccessSession());
   const [savedBriefs, setSavedBriefs] = useState<SavedBriefSummary[]>([]);
   const [loadingBriefs, setLoadingBriefs] = useState(false);
   const [savingToCloud, setSavingToCloud] = useState(false);
@@ -125,7 +131,13 @@ export default function App() {
   useAmbientEffects(spotlightRef, handsBackdropRef);
   usePersistDraft(requestText, analysis, hasEdits);
 
-  const refreshSavedBriefs = useCallback(async () => {
+  const refreshSavedBriefs = useCallback(async (currentUser?: User | null, isQuick?: boolean) => {
+    const activeUser = currentUser !== undefined ? currentUser : user;
+    const activeQuick = isQuick !== undefined ? isQuick : quickAccess;
+    if (!activeUser) {
+      setSavedBriefs(activeQuick ? loadLocalSavedBriefs() : []);
+      return;
+    }
     setLoadingBriefs(true);
     try {
       const list = await listUserBriefs();
@@ -136,7 +148,7 @@ export default function App() {
     } finally {
       setLoadingBriefs(false);
     }
-  }, [showToast]);
+  }, [user, quickAccess, showToast]);
 
   useEffect(() => {
     let active = true;
@@ -146,7 +158,9 @@ export default function App() {
       setUser(currentUser);
       setAuthReady(true);
       if (currentUser) {
-        void refreshSavedBriefs();
+        void refreshSavedBriefs(currentUser, false);
+      } else if (loadQuickAccessSession()) {
+        setSavedBriefs(loadLocalSavedBriefs());
       }
     });
 
@@ -155,7 +169,9 @@ export default function App() {
       setUser(currentUser);
       setAuthReady(true);
       if (currentUser) {
-        void refreshSavedBriefs();
+        void refreshSavedBriefs(currentUser, false);
+      } else if (loadQuickAccessSession()) {
+        setSavedBriefs(loadLocalSavedBriefs());
       } else {
         setSavedBriefs([]);
       }
@@ -165,16 +181,21 @@ export default function App() {
       active = false;
       unsubscribe();
     };
-  }, [refreshSavedBriefs]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const liveReadinessScore = useMemo(() => {
     if (!analysis) return 0;
     return computeReadinessScore(analysis, hasEdits);
   }, [analysis, hasEdits]);
 
-  const activeUserName = useMemo(() => (user ? getDisplayName(user) : null), [user]);
-  const showAuthGate = !sharedPortalId && authReady && !user;
-  const isReviewMode = !sharedPortalId && Boolean(user) && Boolean(analysis);
+  const hasWorkspaceAccess = Boolean(user) || quickAccess;
+  const activeUserName = useMemo(
+    () => (user ? getDisplayName(user) : quickAccess ? 'Quick Access' : null),
+    [user, quickAccess]
+  );
+  const showAuthGate = !sharedPortalId && authReady && !hasWorkspaceAccess;
+  const isReviewMode = !sharedPortalId && hasWorkspaceAccess && Boolean(analysis);
 
   const handleRefreshTrust = useCallback(
     async (target?: BriefAnalysis) => {
@@ -552,14 +573,28 @@ export default function App() {
   };
 
   const handleSupabaseAuthenticated = (nextUser: User, mode: AuthMode) => {
+    setQuickAccess(false);
+    saveQuickAccessSession(false);
     setUser(nextUser);
+    void refreshSavedBriefs(nextUser, false);
     showToast(mode === 'signup' ? 'Account created — welcome to BriefReady' : 'Signed in');
+  };
+
+  const handleQuickLogin = () => {
+    setQuickAccess(true);
+    saveQuickAccessSession(true);
+    setSavedBriefs(loadLocalSavedBriefs());
+    showToast('Entered workspace with Quick Login');
   };
 
   const handleSignOut = async () => {
     try {
-      await signOutUser();
+      if (user) {
+        await signOutUser();
+      }
       setUser(null);
+      setQuickAccess(false);
+      saveQuickAccessSession(false);
       setSavedBriefs([]);
       setDrawerOpen(false);
       showToast('Logged out');
@@ -570,12 +605,19 @@ export default function App() {
   };
 
   const handleSaveToCloud = async () => {
-    if (!analysis || !user) return;
+    if (!analysis || !hasWorkspaceAccess) return;
+    if (!user) {
+      const { savedId, briefs } = upsertLocalSavedBrief(analysis, liveReadinessScore, hasEdits);
+      setAnalysis((prev) => (prev ? { ...prev, id: savedId } : prev));
+      setSavedBriefs(briefs);
+      showToast('Brief saved locally');
+      return;
+    }
     setSavingToCloud(true);
     try {
       const savedId = await saveBriefToCloud(analysis, liveReadinessScore, hasEdits);
       setAnalysis((prev) => (prev ? { ...prev, id: savedId } : prev));
-      await refreshSavedBriefs();
+      await refreshSavedBriefs(user, false);
       showToast('Brief saved to Supabase');
     } catch (error) {
       console.error(error);
@@ -597,6 +639,15 @@ export default function App() {
   };
 
   const handleDeleteSavedBrief = async (briefId: string) => {
+    if (!user) {
+      const next = deleteLocalSavedBrief(briefId);
+      setSavedBriefs(next);
+      if (analysis?.id === briefId) {
+        setAnalysis((prev) => (prev ? { ...prev, id: undefined } : prev));
+      }
+      showToast('Saved brief removed');
+      return;
+    }
     try {
       await deleteBriefFromCloud(briefId);
       setSavedBriefs((prev) => prev.filter((item) => item.id !== briefId));
@@ -704,7 +755,7 @@ export default function App() {
           </nav>
 
           <div className="flex items-center gap-2.5 shrink-0">
-            {!sharedPortalId && user ? (
+            {!sharedPortalId && hasWorkspaceAccess ? (
               <>
                 <button
                   type="button"
@@ -715,7 +766,7 @@ export default function App() {
                   Saved ({savedBriefs.length})
                 </button>
                 <div
-                  title={user.email ? `${activeUserName} (${user.email})` : activeUserName || 'Account'}
+                  title={user?.email ? `${activeUserName} (${user.email})` : activeUserName || 'Quick Access'}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-[#2A1C23] bg-white/85 border border-[#CFA6B8]/70 max-w-[180px] sm:max-w-[230px]"
                 >
                   <UserIcon className="w-3.5 h-3.5 text-[#6B2146] shrink-0" aria-hidden="true" />
@@ -754,7 +805,7 @@ export default function App() {
             <ClientPortalPage
               portalId={sharedPortalId}
               onExitToDeveloper={
-                analysis && user
+                analysis && hasWorkspaceAccess
                   ? () => {
                       setSharedPortalId(null);
                       if (window.location.search.includes('portal=')) {
@@ -779,7 +830,10 @@ export default function App() {
               </div>
             </div>
           ) : showAuthGate ? (
-            <SupabaseAuthPage onAuthenticated={handleSupabaseAuthenticated} />
+            <SupabaseAuthPage
+              onAuthenticated={handleSupabaseAuthenticated}
+              onQuickLogin={handleQuickLogin}
+            />
           ) : !analysis ? (
             <IntakeScreen
               requestText={requestText}
@@ -790,7 +844,7 @@ export default function App() {
               error={analyseError}
               savedBriefs={savedBriefs}
               onLoadSavedBrief={handleLoadSavedBrief}
-              isSignedIn={Boolean(user)}
+              isSignedIn={hasWorkspaceAccess}
             />
           ) : (
             <div className="flex flex-col gap-5">

@@ -54,6 +54,7 @@ describe('App end-to-end UI workflows', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     window.localStorage.clear();
+    window.sessionStorage.clear();
     window.history.replaceState({}, '', '/');
     Element.prototype.scrollIntoView = vi.fn();
     Object.defineProperty(window, 'matchMedia', {
@@ -263,5 +264,29 @@ describe('App end-to-end UI workflows', () => {
         expect.objectContaining({ confirmBrief: true })
       );
     });
+  });
+
+  it('supports Quick Login without credentials, saves briefs locally, and logs out back to login page', async () => {
+    mockGetCurrentSession.mockResolvedValueOnce(null);
+
+    render(<App />);
+
+    expect(await screen.findByText('Sign in to your workspace')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /quick login/i }));
+
+    expect(await screen.findByText(/turn raw client messages into verified briefs/i)).toBeTruthy();
+    expect(screen.getByText('Quick Access')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /logout/i })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /open sample workspace/i }));
+    expect(await screen.findByText(/readiness progress/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /save brief/i }));
+    expect(await screen.findByRole('button', { name: /saved \(1\)/i })).toBeTruthy();
+    expect(mockSaveBriefToCloud).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: /logout/i }));
+    expect(await screen.findByText('Sign in to your workspace')).toBeTruthy();
   });
 });

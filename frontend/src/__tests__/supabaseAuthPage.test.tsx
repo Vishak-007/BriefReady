@@ -140,4 +140,13 @@ describe('SupabaseAuthPage (Login, Sign Up, Password Reset)', () => {
     });
     expect((await screen.findByRole('status')).textContent).toContain('Password reset link sent to alex@studio.com');
   });
+
+  it('triggers onQuickLogin without requiring credentials when Quick Login is clicked', () => {
+    const onQuickLogin = vi.fn();
+    render(<SupabaseAuthPage onAuthenticated={vi.fn()} onQuickLogin={onQuickLogin} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /quick login/i }));
+    expect(onQuickLogin).toHaveBeenCalledTimes(1);
+    expect(mockSignInWithEmail).not.toHaveBeenCalled();
+  });
 });
