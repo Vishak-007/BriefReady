@@ -62,7 +62,7 @@ export function createApiApp(deps: ApiAppDependencies = {}): Express {
   });
 
   const resolveAiClient = deps.getAiClient ?? defaultGetAiClient;
-  const analysisTimeoutMs = deps.analysisTimeoutMs ?? 20000;
+  const analysisTimeoutMs = deps.analysisTimeoutMs ?? 30000;
   const configuredModel = process.env.GEMINI_MODEL?.trim();
   const analysisModels =
     deps.analysisModels ??
@@ -85,7 +85,9 @@ export function createApiApp(deps: ApiAppDependencies = {}): Express {
       ? deps.portalPersistencePath
       : process.env.NODE_ENV === 'test'
         ? null
-        : path.resolve(__dirname, 'data', 'portals.json');
+        : process.env.VERCEL
+          ? path.join('/tmp', 'briefready-portals.json')
+          : path.resolve(__dirname, 'data', 'portals.json');
 
   const portalStore = deps.portalStore ?? createPortalStore(defaultPersistencePath);
 

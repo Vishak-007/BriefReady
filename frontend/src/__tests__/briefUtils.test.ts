@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { createBakerySampleAnalysis } from '../data/samples';
 import {
+  buildClientClarificationMarkdown,
   buildSourceHighlightSegments,
   computeReadinessScore,
   formatFullBriefText,
+  formatProjectBriefMarkdown,
   formatQuestionsForClient,
+  getReadinessBlockers,
   getVerifiedQuote,
+  isQuestionResolved,
 } from '../utils/briefUtils';
 
 describe('BriefReady core utilities', () => {
@@ -74,5 +78,39 @@ describe('BriefReady core utilities', () => {
     expect(text).toContain('CONFIRMED REQUIREMENTS:');
     expect(text).toContain('DELIVERABLES CHECKLIST:');
     expect(text).toContain('CLIENT CLARIFICATION QUESTIONS:');
+  });
+
+  it('formats project brief markdown, client clarification markdown, blockers, and question resolution status', () => {
+    expect(isQuestionResolved('answered')).toBe(true);
+    expect(isQuestionResolved('approved')).toBe(true);
+    expect(isQuestionResolved('pending')).toBe(false);
+    expect(isQuestionResolved('needs_review')).toBe(false);
+    expect(isQuestionResolved('follow_up_required')).toBe(false);
+
+    const sample = createBakerySampleAnalysis();
+    const blockers = getReadinessBlockers(sample);
+    expect(blockers.unclearCount).toBe(3);
+    expect(blockers.missingCount).toBe(4);
+    expect(blockers.openQuestionsCount).toBe(sample.questions.length);
+
+    const md = formatProjectBriefMarkdown({
+      title: 'Bakery Brief',
+      summary: 'Coimbatore bakery site.',
+      sections: [
+        {
+          heading: 'Project overview',
+          status: 'Partly confirmed',
+          content: 'Bakery website.',
+          to_confirm: ['Goal'],
+        },
+      ],
+    });
+    expect(md).toContain('**Bakery Brief**');
+    expect(md).toContain('### Project overview — Partly confirmed');
+    expect(md).toContain('- Goal');
+
+    const clarification = buildClientClarificationMarkdown(sample, 42, [sample.questions[0].id]);
+    expect(clarification).toContain('**Readiness score:** 42/100');
+    expect(clarification).toContain(sample.questions[0].text);
   });
 });

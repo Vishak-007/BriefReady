@@ -3,7 +3,16 @@ import type { GoogleGenAI } from '@google/genai';
 import { runTrustAnalysis, type TrustOrchestratorOptions } from '../trust/trustOrchestrator.ts';
 import type { AiContradictionProvider } from '../trust/types.ts';
 import { formatAiErrorMessage, isPlainObject } from '../utils/validation.ts';
-import { Type } from '@google/genai';
+import {
+  completeThreeStepAnalysis,
+  locateExactSubstring,
+  parseStrictJson,
+  THREE_STEP_ANALYSIS_SCHEMA,
+  THREE_STEP_SYSTEM_INSTRUCTION,
+  type RawThreeStepAnalysisResponse,
+} from './briefPipeline.ts';
+
+export { locateExactSubstring };
 
 interface RawPoint {
   id?: string;
@@ -34,133 +43,13 @@ interface RawAnalysisResponse {
 }
 
 export const DEFAULT_ANALYSIS_MODELS = [
-  'gemini-3.6-flash',
-  'gemini-3.7-flash',
+  'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite',
   'gemini-3.5-flash',
-  'gemini-4-hydrogen',
+  'gemini-3.6-flash',
   'gemini-3.8-flash',
+  'gemini-3.7-flash',
 ];
-
-const ANALYSIS_SCHEMA = {
-  type: Type.OBJECT,
-  properties: {
-    title: {
-      type: Type.STRING,
-      description: 'Short 3 to 7 word project title summarizing the client request.',
-    },
-    readiness_score: {
-      type: Type.INTEGER,
-      description: 'Project brief readiness score from 0 to 100 based on completeness and clarity.',
-    },
-    points: {
-      type: Type.ARRAY,
-      description:
-        'Extracted requirements separated into confirmed facts, unclear wording, and missing decisions.',
-      items: {
-        type: Type.OBJECT,
-        properties: {
-          id: { type: Type.STRING },
-          category: {
-            type: Type.STRING,
-            description:
-              'Short category like Project Type, Page, Feature, Design Style, Timeline, Budget, Scope, Content, Infrastructure, Sign-off.',
-          },
-          text: {
-            type: Type.STRING,
-            description: 'Concise requirement or gap description without inventing scope.',
-          },
-          label: { type: Type.STRING, enum: ['confirmed', 'unclear', 'missing'] },
-          quote: {
-            type: Type.STRING,
-            description:
-              'Exact verbatim substring copied character-for-character from the client message for confirmed or unclear points. Empty string for missing points.',
-          },
-        },
-        required: ['id', 'category', 'text', 'label', 'quote'],
-      },
-    },
-    questions: {
-      type: Type.ARRAY,
-      description:
-        'Prioritized clarification questions to ask the client for unclear and missing items.',
-      items: {
-        type: Type.OBJECT,
-        properties: {
-          id: { type: Type.STRING },
-          point_id: { type: Type.STRING },
-          text: { type: Type.STRING },
-          priority: { type: Type.STRING, enum: ['high', 'medium', 'low'] },
-        },
-        required: ['id', 'point_id', 'text', 'priority'],
-      },
-    },
-    checklist: {
-      type: Type.ARRAY,
-      description: 'Deliverables checklist items derived strictly from confirmed requirements only.',
-      items: {
-        type: Type.OBJECT,
-        properties: {
-          id: { type: Type.STRING },
-          text: { type: Type.STRING },
-        },
-        required: ['id', 'text'],
-      },
-    },
-  },
-  required: ['title', 'readiness_score', 'points', 'questions', 'checklist'],
-};
-
-const SYSTEM_INSTRUCTION = `You are BriefReady, a disciplined project scoping analyst.
-Your job is to analyse a raw client project request and separate:
-1. "confirmed": Concrete facts explicitly stated by the client. Must include an exact verbatim substring in "quote" copied directly from the client message.
-2. "unclear": Vague, subjective, or ambiguous phrases in the client message (e.g., "modern", "quickly", "limited budget", "clean", "simple", "soon"). Must include the exact verbatim substring in "quote".
-3. "missing": Critical project decisions not mentioned at all (e.g., total scope/page count, content/asset ownership, domain/hosting/infrastructure, integrations, launch approval / definition of done). Set "quote" to "".
-
-Strict Rules:
-- Never invent or assume unstated scope.
-- Every "quote" for confirmed/unclear items must appear verbatim in the client message.
-- The "checklist" must contain ONLY confirmed deliverables explicitly requested by the client.
-- Generate concise, polite, directly sendable client clarification "questions" covering the unclear and missing points, ranked by priority ("high" for timeline/budget/core scope, "medium" for design/content, "low" for handoff/hosting/sign-off).
-- Set "readiness_score" realistically between 0 and 100 based on how much confirmed detail exists versus unclear and missing decisions.
-- Keep output crisp: 6 to 14 points, 4 to 9 questions, and 2 to 8 confirmed checklist items.`;
-
-export function locateExactSubstring(
-  source: string,
-  quote: string | null | undefined
-): {
-  quote: string | null;
-  start: number | null;
-  end: number | null;
-} {
-  if (typeof quote !== 'string') {
-    return { quote: null, start: null, end: null };
-  }
-  const trimmed = quote.trim();
-  if (!trimmed) {
-    return { quote: null, start: null, end: null };
-  }
-
-  let idx = source.indexOf(trimmed);
-  if (idx !== -1) {
-    return {
-      quote: source.slice(idx, idx + trimmed.length),
-      start: idx,
-      end: idx + trimmed.length,
-    };
-  }
-
-  idx = source.toLowerCase().indexOf(trimmed.toLowerCase());
-  if (idx !== -1) {
-    const exactSlice = source.slice(idx, idx + trimmed.length);
-    return {
-      quote: exactSlice,
-      start: idx,
-      end: idx + exactSlice.length,
-    };
-  }
-
-  return { quote: null, start: null, end: null };
-}
 
 function sanitizeLabel(label: string | undefined): 'confirmed' | 'unclear' | 'missing' {
   if (label === 'confirmed' || label === 'unclear' || label === 'missing') {
@@ -193,9 +82,9 @@ async function generateWithFallbackModels(params: {
           model,
           contents,
           config: {
-            systemInstruction: SYSTEM_INSTRUCTION,
+            systemInstruction: THREE_STEP_SYSTEM_INSTRUCTION,
             responseMimeType: 'application/json',
-            responseSchema: ANALYSIS_SCHEMA,
+            responseSchema: THREE_STEP_ANALYSIS_SCHEMA,
           },
         }),
         new Promise<never>((_, reject) => {
@@ -214,6 +103,10 @@ async function generateWithFallbackModels(params: {
 
       return { text: responseText, modelUsed: model };
     } catch (error) {
+      const status = (error as { status?: number } | null)?.status;
+      if (status === 401 || status === 403) {
+        throw error;
+      }
       lastError = error;
     } finally {
       if (timer) clearTimeout(timer);
@@ -254,14 +147,46 @@ export function createAnalyseRouter(deps: AnalyseRouteDeps): Router {
 
     try {
       const ai = deps.resolveAiClient();
-      const { text: responseText } = await generateWithFallbackModels({
+      const { text: responseText, modelUsed } = await generateWithFallbackModels({
         ai,
         models: deps.analysisModels,
         contents: `Analyse this client project request:\n\n${rawText}`,
         timeoutMs: deps.analysisTimeoutMs,
       });
 
-      const parsed = JSON.parse(responseText) as RawAnalysisResponse;
+      const rawParsed = parseStrictJson(responseText);
+
+      if (Array.isArray(rawParsed.fields)) {
+        const threeStep = await completeThreeStepAnalysis({
+          ai,
+          model: modelUsed,
+          rawText,
+          parsed: rawParsed as RawThreeStepAnalysisResponse,
+        });
+
+        const trust = await runTrustAnalysis(
+          {
+            requestText: rawText,
+            projectType,
+            requirements: threeStep.points,
+            questions: threeStep.questions,
+            checklist: threeStep.checklist,
+            useAiContradictions: Boolean(req.body.useAiContradictions),
+          },
+          {
+            ...deps.trustOptions,
+            aiContradictionProvider: deps.resolveContradictionProvider(),
+          }
+        );
+
+        res.json({
+          ...threeStep,
+          trust,
+        });
+        return;
+      }
+
+      const parsed = rawParsed as RawAnalysisResponse;
 
       const points = (Array.isArray(parsed.points) ? parsed.points : [])
         .slice(0, 40)

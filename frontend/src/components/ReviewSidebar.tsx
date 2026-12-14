@@ -19,6 +19,8 @@ interface ReviewSidebarProps {
   onSelectView: (view: WorkspaceView) => void;
   onHighlightClick: (pointId: string, label: RequirementLabel) => void;
   onCopyClientQuestions: () => void;
+  /** Sections to leave out of the navigation, e.g. the Client Portal in a temporary workspace. */
+  hiddenViews?: WorkspaceView[];
 }
 
 const NAV_ITEMS: Array<{
@@ -42,7 +44,12 @@ export function ReviewSidebar({
   onSelectView,
   onHighlightClick,
   onCopyClientQuestions,
+  hiddenViews,
 }: ReviewSidebarProps) {
+  const navItems = hiddenViews?.length
+    ? NAV_ITEMS.filter((item) => !hiddenViews.includes(item.view))
+    : NAV_ITEMS;
+
   const { segments, coverageCounts } = buildSourceHighlightSegments(
     analysis.request_text,
     analysis.points
@@ -59,17 +66,17 @@ export function ReviewSidebar({
   };
 
   const handleNavKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
-    const currentIndex = NAV_ITEMS.findIndex((item) => item.view === activeView);
+    const currentIndex = navItems.findIndex((item) => item.view === activeView);
     let nextIndex = currentIndex;
-    if (event.key === 'ArrowDown') nextIndex = (currentIndex + 1) % NAV_ITEMS.length;
+    if (event.key === 'ArrowDown') nextIndex = (currentIndex + 1) % navItems.length;
     else if (event.key === 'ArrowUp')
-      nextIndex = (currentIndex - 1 + NAV_ITEMS.length) % NAV_ITEMS.length;
+      nextIndex = (currentIndex - 1 + navItems.length) % navItems.length;
     else if (event.key === 'Home') nextIndex = 0;
-    else if (event.key === 'End') nextIndex = NAV_ITEMS.length - 1;
+    else if (event.key === 'End') nextIndex = navItems.length - 1;
     else return;
 
     event.preventDefault();
-    onSelectView(NAV_ITEMS[nextIndex].view);
+    onSelectView(navItems[nextIndex].view);
   };
 
   return (
@@ -84,7 +91,7 @@ export function ReviewSidebar({
         onKeyDown={handleNavKeyDown}
         className="rose-glass rounded-2xl p-2 flex flex-col gap-1"
       >
-        {NAV_ITEMS.map(({ view, label, icon: Icon }) => {
+        {navItems.map(({ view, label, icon: Icon }) => {
           const isActive = activeView === view;
           return (
             <button
