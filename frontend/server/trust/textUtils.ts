@@ -1,0 +1,207 @@
+export function escapeRegExp(input: string): string {
+  return input.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export interface TextSpan {
+  text: string;
+  start: number;
+  end: number;
+}
+
+const CLAUSE_BOUNDARY_CHARS = /[.!?\n;]/;
+
+/**
+ * Expands a matched token span to its surrounding clause while preserving exact
+ * character offsets against `source` (`source.slice(start, end) === text`).
+ */
+export function extractClauseAroundSpan(
+  source: string,
+  matchStart: number,
+  matchEnd: number,
+  maxRadius = 60
+): TextSpan {
+  let start = matchStart;
+  const minStart = Math.max(0, matchStart - maxRadius);
+  while (start > minStart && !CLAUSE_BOUNDARY_CHARS.test(source[start - 1])) {
+    start -= 1;
+  }
+  // If bounded by maxRadius mid-word, advance forward to the next whitespace boundary
+  if (start === minStart && start > 0 && !/\s/.test(source[start - 1])) {
+    while (start < matchStart && !/\s/.test(source[start])) {
+      start += 1;
+    }
+  }
+
+  let end = matchEnd;
+  const maxEnd = Math.min(source.length, matchEnd + maxRadius);
+  while (end < maxEnd && !CLAUSE_BOUNDARY_CHARS.test(source[end])) {
+    end += 1;
+  }
+  if (end === maxEnd && end < source.length && !/\s/.test(source[end])) {
+    while (end > matchEnd && !/\s/.test(source[end - 1])) {
+      end -= 1;
+    }
+  }
+
+  // Trim leading/trailing whitespace and commas without breaking index alignment
+  while (start < matchStart && /[\s,:-]/.test(source[start])) {
+    start += 1;
+  }
+  while (end > matchEnd && /[\s,]/.test(source[end - 1])) {
+    end -= 1;
+  }
+
+  return {
+    text: source.slice(start, end),
+    start,
+    end,
+  };
+}
+
+/**
+ * Splits a client message into trimmed sentence/clause spans with exact offsets.
+ */
+export function splitIntoStatements(source: string): TextSpan[] {
+  const spans: TextSpan[] = [];
+  const pattern = /[^.!?\n;]+/g;
+  let match: RegExpExecArray | null;
+
+  while ((match = pattern.exec(source)) !== null) {
+    let start = match.index;
+    let end = match.index + match[0].length;
+    while (start < end && /\s/.test(source[start])) start += 1;
+    while (end > start && /\s/.test(source[end - 1])) end -= 1;
+    if (end > start) {
+      spans.push({
+        text: source.slice(start, end),
+        start,
+        end,
+      });
+    }
+  }
+
+  return spans;
+}
+
+const STOP_WORDS = new Set([
+  'a', 'about', 'aiming', 'an', 'and', 'any', 'approximate', 'are', 'be',
+  'by', 'can', 'could', 'do', 'does', 'expect', 'expected', 'feel', 'feels',
+  'for', 'from', 'have', 'how', 'if', 'in', 'into', 'is', 'it', 'must',
+  'need', 'needed', 'of', 'on', 'or', 'please', 'project', 'realistic',
+  'should', 'site', 'specific', 'target', 'that', 'the', 'their', 'this',
+  'to', 'we', 'web', 'website', 'what', 'when', 'where', 'which', 'who',
+  'will', 'with', 'would', 'you', 'your', 'app', 'application', 'platform',
+]);
+
+const TOPIC_ALIASES: Record<string, string> = {
+  deadline: 'timeline',
+  date: 'timeline',
+  dates: 'timeline',
+  launch: 'timeline',
+  launched: 'timeline',
+  launching: 'timeline',
+  completed: 'timeline',
+  completion: 'timeline',
+  delivery: 'timeline',
+  deliver: 'timeline',
+  timeline: 'timeline',
+  schedule: 'timeline',
+  timeframe: 'timeline',
+  window: 'timeline',
+  budget: 'budget',
+  cost: 'budget',
+  price: 'budget',
+  pricing: 'budget',
+  range: 'budget',
+  allocated: 'budget',
+  allocate: 'budget',
+  spend: 'budget',
+  hosting: 'hosting',
+  host: 'hosting',
+  hosted: 'hosting',
+  domain: 'hosting',
+  deploy: 'hosting',
+  deployment: 'hosting',
+  server: 'hosting',
+  photos: 'content',
+  photo: 'content',
+  images: 'content',
+  image: 'content',
+  copy: 'content',
+  logo: 'content',
+  assets: 'content',
+  content: 'content',
+  media: 'content',
+  branding: 'content',
+  pages: 'pages',
+  page: 'pages',
+  screens: 'pages',
+  screen: 'pages',
+  scope: 'pages',
+  login: 'auth',
+  signin: 'auth',
+  authentication: 'auth',
+  roles: 'auth',
+  role: 'auth',
+  permissions: 'auth',
+  permission: 'auth',
+  integrations: 'integrations',
+  integration: 'integrations',
+  integrate: 'integrations',
+  payment: 'integrations',
+  gateway: 'integrations',
+  api: 'integrations',
+  apis: 'integrations',
+  test: 'acceptance',
+  tested: 'acceptance',
+  testing: 'acceptance',
+  approve: 'acceptance',
+  approval: 'acceptance',
+  approved: 'acceptance',
+  finished: 'acceptance',
+  finish: 'acceptance',
+  acceptance: 'acceptance',
+  criteria: 'acceptance',
+  done: 'acceptance',
+};
+
+export function extractSemanticTokens(text: string): Set<string> {
+  const rawTokens = text
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((token) => token.length > 1 && !STOP_WORDS.has(token));
+
+  const normalized = new Set<string>();
+  for (const token of rawTokens) {
+    normalized.add(TOPIC_ALIASES[token] ?? token);
+  }
+  return normalized;
+}
+
+/**
+ * Determines whether two clarification questions ask essentially the same thing
+ * so the Trust & Rules engine avoids duplicating questions already generated by AI.
+ */
+export function areQuestionsSimilar(questionA: string, questionB: string): boolean {
+  const normA = questionA.trim().toLowerCase().replace(/[^a-z0-9\s]/g, '');
+  const normB = questionB.trim().toLowerCase().replace(/[^a-z0-9\s]/g, '');
+  if (!normA || !normB) return false;
+  if (normA === normB) return true;
+
+  const tokensA = extractSemanticTokens(questionA);
+  const tokensB = extractSemanticTokens(questionB);
+  if (tokensA.size === 0 || tokensB.size === 0) return false;
+
+  let overlap = 0;
+  for (const token of tokensA) {
+    if (tokensB.has(token)) overlap += 1;
+  }
+
+  const unionSize = tokensA.size + tokensB.size - overlap;
+  const jaccard = overlap / unionSize;
+  const containment = overlap / Math.min(tokensA.size, tokensB.size);
+
+  return jaccard >= 0.42 || (overlap >= 2 && containment >= 0.65);
+}
+
