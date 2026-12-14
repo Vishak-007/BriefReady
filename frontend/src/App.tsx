@@ -1,16 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, type User } from 'firebase/auth';
+import type { User } from '@supabase/supabase-js';
 import {
   Cloud,
   Copy,
   FileDown,
   FolderOpen,
-  LogIn,
+  Loader2,
   LogOut,
   RotateCcw,
   User as UserIcon,
 } from 'lucide-react';
-import { AuthGateScreen, type AuthMode, type MockAuthUser } from './components/AuthGateScreen';
 import { ClientPortalPage } from './components/ClientPortalPage';
 import { ConfirmModal } from './components/ConfirmModal';
 import { DeliverablesView } from './components/DeliverablesView';
@@ -21,25 +20,15 @@ import { PortalView } from './components/PortalView';
 import { QuestionsView } from './components/QuestionsView';
 import { ReviewSidebar } from './components/ReviewSidebar';
 import { SavedBriefsDrawer } from './components/SavedBriefsDrawer';
+import { SupabaseAuthPage, type AuthMode } from './components/SupabaseAuthPage';
 import { createBakerySampleAnalysis } from './data/samples';
 import { useAmbientEffects } from './hooks/useAmbientEffects';
 import {
   clearLocalDraft,
   loadLocalDraft,
-  loadMockAuthSession,
-  lookupMockProfileName,
-  saveMockAuthSession,
   usePersistDraft,
 } from './hooks/useBriefDraft';
 import { analyseClientRequest, runTrustRulesAnalysis } from './services/analyseApi';
-import {
-  auth,
-  deleteBriefFromCloud,
-  listUserBriefs,
-  saveBriefToCloud,
-  signInWithGoogle,
-  signOutUser,
-} from './services/firebase';
 import { generateRequirementsPdf } from './services/pdfExport';
 import {
   fetchPortalSession,
@@ -48,6 +37,15 @@ import {
   syncPortalSession,
   type PortalSessionDto,
 } from './services/portalApi';
+import {
+  deleteBriefFromCloud,
+  getCurrentSession,
+  getDisplayName,
+  listUserBriefs,
+  onSupabaseAuthStateChange,
+  saveBriefToCloud,
+  signOutUser,
+} from './services/supabase';
 import type {
   BriefAnalysis,
   QuestionPriority,
@@ -109,9 +107,6 @@ export default function App() {
 
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
-  const [mockUser, setMockUser] = useState<MockAuthUser | null>(() => loadMockAuthSession());
-  const [guestEntered, setGuestEntered] = useState<boolean>(() => Boolean(loadMockAuthSession()));
-  const [authGateOpen, setAuthGateOpen] = useState(false);
   const [savedBriefs, setSavedBriefs] = useState<SavedBriefSummary[]>([]);
   const [loadingBriefs, setLoadingBriefs] = useState(false);
   const [savingToCloud, setSavingToCloud] = useState(false);
@@ -130,56 +125,56 @@ export default function App() {
   useAmbientEffects(spotlightRef, handsBackdropRef);
   usePersistDraft(requestText, analysis, hasEdits);
 
-  useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
-      setUser(currentUser);
-      setAuthReady(true);
-    });
-    return unsubscribe;
-  }, []);
-
   const refreshSavedBriefs = useCallback(async () => {
-    if (!auth.currentUser) {
-      setSavedBriefs([]);
-      return;
-    }
     setLoadingBriefs(true);
     try {
       const list = await listUserBriefs();
       setSavedBriefs(list);
     } catch (err) {
       console.error(err);
-      showToast('Could not load saved briefs.');
+      showToast(err instanceof Error ? err.message : 'Could not load saved briefs.');
     } finally {
       setLoadingBriefs(false);
     }
   }, [showToast]);
 
   useEffect(() => {
-    if (authReady && user) {
-      void refreshSavedBriefs();
-    } else if (authReady && !user) {
-      setSavedBriefs([]);
-    }
-  }, [authReady, user, refreshSavedBriefs]);
+    let active = true;
+    void getCurrentSession().then((session) => {
+      if (!active) return;
+      const currentUser = session?.user ?? null;
+      setUser(currentUser);
+      setAuthReady(true);
+      if (currentUser) {
+        void refreshSavedBriefs();
+      }
+    });
+
+    const unsubscribe = onSupabaseAuthStateChange((currentUser) => {
+      if (!active) return;
+      setUser(currentUser);
+      setAuthReady(true);
+      if (currentUser) {
+        void refreshSavedBriefs();
+      } else {
+        setSavedBriefs([]);
+      }
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [refreshSavedBriefs]);
 
   const liveReadinessScore = useMemo(() => {
     if (!analysis) return 0;
     return computeReadinessScore(analysis, hasEdits);
   }, [analysis, hasEdits]);
 
-  const activeSessionUser = useMemo(() => {
-    if (user) {
-      return {
-        name: user.displayName || user.email?.split('@')[0] || 'Member',
-        email: user.email || '',
-      };
-    }
-    return mockUser;
-  }, [user, mockUser]);
-
-  const showAuthGate = !sharedPortalId && (authGateOpen || (!activeSessionUser && !guestEntered));
-  const isReviewMode = !sharedPortalId && !showAuthGate && Boolean(analysis);
+  const activeUserName = useMemo(() => (user ? getDisplayName(user) : null), [user]);
+  const showAuthGate = !sharedPortalId && authReady && !user;
+  const isReviewMode = !sharedPortalId && Boolean(user) && Boolean(analysis);
 
   const handleRefreshTrust = useCallback(
     async (target?: BriefAnalysis) => {
@@ -452,7 +447,7 @@ export default function App() {
       text,
       priority,
       point_id: pointId,
-      senderName: activeSessionUser?.name || 'Developer',
+      senderName: activeUserName || 'Developer',
     });
     setAnalysis((prev) => (prev ? mergePortalIntoAnalysis(prev, session) : prev));
     setHasEdits(true);
@@ -466,7 +461,7 @@ export default function App() {
 
     const { session } = await postPortalMessage(id, {
       sender: 'developer',
-      senderName: activeSessionUser?.name || 'Developer',
+      senderName: activeUserName || 'Developer',
       text,
     });
     setAnalysis((prev) => (prev ? mergePortalIntoAnalysis(prev, session) : prev));
@@ -556,60 +551,35 @@ export default function App() {
     }
   };
 
-  const handleSignIn = async () => {
-    try {
-      await signInWithGoogle();
-      setAuthGateOpen(false);
-      showToast('Signed in — cloud persistence enabled');
-    } catch (error) {
-      console.error(error);
-      showToast('Sign-in was cancelled or blocked');
-    }
-  };
-
-  const handleMockAuthSuccess = (nextUser: MockAuthUser, mode: AuthMode) => {
-    setMockUser(nextUser);
-    saveMockAuthSession(nextUser);
-    setGuestEntered(true);
-    setAuthGateOpen(false);
-    showToast(mode === 'signup' ? 'Account created — welcome to BriefReady' : 'Signed in to BriefReady');
-  };
-
-  const handleContinueAsGuest = () => {
-    setGuestEntered(true);
-    setAuthGateOpen(false);
+  const handleSupabaseAuthenticated = (nextUser: User, mode: AuthMode) => {
+    setUser(nextUser);
+    showToast(mode === 'signup' ? 'Account created — welcome to BriefReady' : 'Signed in');
   };
 
   const handleSignOut = async () => {
-    setMockUser(null);
-    saveMockAuthSession(null);
-    setGuestEntered(false);
-    setAuthGateOpen(false);
-    if (user) {
-      try {
-        await signOutUser();
-      } catch (error) {
-        console.error(error);
-      }
+    try {
+      await signOutUser();
+      setUser(null);
+      setSavedBriefs([]);
+      setDrawerOpen(false);
+      showToast('Logged out');
+    } catch (error) {
+      console.error(error);
+      showToast('Could not log out');
     }
-    showToast('Signed out');
   };
 
   const handleSaveToCloud = async () => {
-    if (!analysis) return;
-    if (!user) {
-      await handleSignIn();
-      if (!auth.currentUser) return;
-    }
+    if (!analysis || !user) return;
     setSavingToCloud(true);
     try {
       const savedId = await saveBriefToCloud(analysis, liveReadinessScore, hasEdits);
       setAnalysis((prev) => (prev ? { ...prev, id: savedId } : prev));
       await refreshSavedBriefs();
-      showToast('Brief saved to cloud');
+      showToast('Brief saved to Supabase');
     } catch (error) {
       console.error(error);
-      showToast('Could not save brief. Please try again.');
+      showToast(error instanceof Error ? error.message : 'Could not save brief. Please try again.');
     } finally {
       setSavingToCloud(false);
     }
@@ -636,7 +606,7 @@ export default function App() {
       showToast('Saved brief removed');
     } catch (error) {
       console.error(error);
-      showToast('Could not delete brief');
+      showToast(error instanceof Error ? error.message : 'Could not delete brief');
     }
   };
 
@@ -734,47 +704,32 @@ export default function App() {
           </nav>
 
           <div className="flex items-center gap-2.5 shrink-0">
-            {!sharedPortalId && activeSessionUser ? (
+            {!sharedPortalId && user ? (
               <>
-                {user && (
-                  <button
-                    type="button"
-                    onClick={() => setDrawerOpen(true)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-[#2A1C23] bg-white/80 hover:bg-white border border-[#CFA6B8]/70 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <FolderOpen className="w-3.5 h-3.5 text-[#7C3A58]" aria-hidden="true" />
-                    Saved ({savedBriefs.length})
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setDrawerOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-[#2A1C23] bg-white/80 hover:bg-white border border-[#CFA6B8]/70 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <FolderOpen className="w-3.5 h-3.5 text-[#7C3A58]" aria-hidden="true" />
+                  Saved ({savedBriefs.length})
+                </button>
                 <div
-                  title={
-                    activeSessionUser.email
-                      ? `${activeSessionUser.name} (${activeSessionUser.email})`
-                      : activeSessionUser.name
-                  }
+                  title={user.email ? `${activeUserName} (${user.email})` : activeUserName || 'Account'}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-[#2A1C23] bg-white/85 border border-[#CFA6B8]/70 max-w-[180px] sm:max-w-[230px]"
                 >
                   <UserIcon className="w-3.5 h-3.5 text-[#6B2146] shrink-0" aria-hidden="true" />
-                  <span className="truncate">{activeSessionUser.name}</span>
+                  <span className="truncate">{activeUserName}</span>
                 </div>
                 <button
                   type="button"
-                  onClick={handleSignOut}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium text-[#5E4853] hover:text-[#2A1C23] hover:bg-white/65 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  onClick={() => void handleSignOut()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white bg-[#7C3A58] hover:bg-[#642B45] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-                  Sign out
+                  Logout
                 </button>
               </>
-            ) : !sharedPortalId && !showAuthGate ? (
-              <button
-                type="button"
-                onClick={() => setAuthGateOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-white bg-[#7C3A58] hover:bg-[#642B45] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
-                Sign in to save
-              </button>
             ) : null}
           </div>
         </div>
@@ -782,14 +737,24 @@ export default function App() {
 
       <main className="relative z-10 max-w-[1440px] mx-auto px-4 sm:px-8 pt-6 pb-16">
         <div
-          key={sharedPortalId ? 'client-portal' : showAuthGate ? 'auth' : !analysis ? 'intake' : 'review'}
+          key={
+            sharedPortalId
+              ? 'client-portal'
+              : !authReady
+                ? 'auth-loading'
+                : showAuthGate
+                  ? 'auth'
+                  : !analysis
+                    ? 'intake'
+                    : 'review'
+          }
           className="workspace-view-enter"
         >
           {sharedPortalId ? (
             <ClientPortalPage
               portalId={sharedPortalId}
               onExitToDeveloper={
-                analysis
+                analysis && user
                   ? () => {
                       setSharedPortalId(null);
                       if (window.location.search.includes('portal=')) {
@@ -806,12 +771,15 @@ export default function App() {
                 setHasEdits(true);
               }}
             />
+          ) : !authReady ? (
+            <div className="min-h-[calc(100vh-10rem)] flex items-center justify-center">
+              <div className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/80 border border-[#CFA6B8]/60 text-xs font-semibold text-[#5E4853]">
+                <Loader2 className="w-4 h-4 animate-spin text-[#7C3A58]" aria-hidden="true" />
+                Checking session…
+              </div>
+            </div>
           ) : showAuthGate ? (
-            <AuthGateScreen
-              lookupNameByEmail={lookupMockProfileName}
-              onAuthSuccess={handleMockAuthSuccess}
-              onContinueAsGuest={handleContinueAsGuest}
-            />
+            <SupabaseAuthPage onAuthenticated={handleSupabaseAuthenticated} />
           ) : !analysis ? (
             <IntakeScreen
               requestText={requestText}
@@ -864,7 +832,7 @@ export default function App() {
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <button
                     type="button"
-                    onClick={handleSaveToCloud}
+                    onClick={() => void handleSaveToCloud()}
                     disabled={savingToCloud}
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white/90 hover:bg-[#F3DCE6]/70 text-[#2A1C23] border border-[#CFA6B8]/75 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
                   >
@@ -911,15 +879,6 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-[360px_minmax(0,1fr)] xl:grid-cols-[390px_minmax(0,1fr)] gap-6 items-start">
-                <ReviewSidebar
-                  analysis={analysis}
-                  activeView={activeView}
-                  activePointId={activePointId}
-                  onSelectView={setActiveView}
-                  onHighlightClick={handleHighlightClick}
-                  onCopyClientQuestions={handleCopyAllQuestions}
-                />
             {/* Split-Screen Review Workspace */}
             <div className="grid grid-cols-1 lg:grid-cols-[360px_minmax(0,1fr)] xl:grid-cols-[390px_minmax(0,1fr)] gap-6 items-start">
               <ReviewSidebar
@@ -936,53 +895,17 @@ export default function App() {
                   <OverviewView
                     analysis={analysis}
                     liveScore={liveReadinessScore}
+                    isRunningTrust={isRunningTrust}
                     onSelectView={setActiveView}
                     onToggleDeliverable={handleToggleDeliverable}
                     onDownloadPdf={handleDownloadPdf}
+                    onRefreshTrust={() => void handleRefreshTrust()}
+                    onAddQuestionFromTrust={(text, priority) =>
+                      handleAddDeveloperQuestion(text, priority)
+                    }
                     onEditBriefSection={handleEditBriefSection}
                   />
                 )}
-
-                {(activeView === 'confirmed' ||
-                  activeView === 'unclear' ||
-                  activeView === 'missing') && (
-                  <PointsView
-                    analysis={analysis}
-                    currentLabel={activeView}
-                    activePointId={activePointId}
-                    onCardClick={handleCardClick}
-                    onChangeLabel={handleChangePointLabel}
-                    onEditText={handleEditPointText}
-                    onDeletePoint={handleDeletePoint}
-                    onAddPoint={handleAddPoint}
-                  />
-                )}
-
-                {activeView === 'deliverables' && (
-                  <DeliverablesView
-                    checklist={analysis.checklist}
-                    onToggleDone={handleToggleDeliverable}
-                    onEditText={handleEditDeliverableText}
-                    onDelete={handleDeleteDeliverable}
-                    onAdd={handleAddDeliverable}
-                  />
-                )}
-
-                <div key={activeView} className="min-w-0 workspace-view-enter">
-                  {activeView === 'overview' && (
-                    <OverviewView
-                      analysis={analysis}
-                      liveScore={liveReadinessScore}
-                      isRunningTrust={isRunningTrust}
-                      onSelectView={setActiveView}
-                      onToggleDeliverable={handleToggleDeliverable}
-                      onDownloadPdf={handleDownloadPdf}
-                      onRefreshTrust={() => void handleRefreshTrust()}
-                      onAddQuestionFromTrust={(text, priority) =>
-                        handleAddDeveloperQuestion(text, priority)
-                      }
-                    />
-                  )}
 
                   {(activeView === 'confirmed' ||
                     activeView === 'unclear' ||
@@ -1066,7 +989,7 @@ export default function App() {
         loading={loadingBriefs}
         onClose={() => setDrawerOpen(false)}
         onSelect={handleLoadSavedBrief}
-        onDelete={handleDeleteSavedBrief}
+        onDelete={(briefId) => void handleDeleteSavedBrief(briefId)}
       />
 
       <div

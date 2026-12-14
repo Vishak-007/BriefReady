@@ -1,49 +1,34 @@
 import type React from 'react';
 import { useState } from 'react';
-import { AlertCircle, ArrowRight, Eye, EyeOff, Info } from 'lucide-react';
+import { AlertCircle, ArrowRight, Eye, EyeOff, Info, Loader2 } from 'lucide-react';
+import type { User } from '@supabase/supabase-js';
+import {
+  isSupabaseConfigured,
+  resetPasswordForEmail,
+  signInWithEmail,
+  signUpWithEmail,
+} from '../services/supabase';
 
 export type AuthMode = 'signin' | 'signup';
 
-export interface MockAuthUser {
-  name: string;
-  email: string;
-}
-
-interface AuthGateScreenProps {
-  initialMode?: AuthMode;
-  lookupNameByEmail?: (email: string) => string | undefined;
-  onAuthSuccess: (user: MockAuthUser, mode: AuthMode) => void;
-  onContinueAsGuest: () => void;
+interface SupabaseAuthPageProps {
+  onAuthenticated: (user: User, mode: AuthMode) => void;
 }
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function deriveNameFromEmail(email: string): string {
-  const localPart = email.split('@')[0] || 'Member';
-  const words = localPart
-    .split(/[._-]+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase());
-  return words.length > 0 ? words.join(' ') : 'Member';
-}
-
-export function AuthGateScreen({
-  initialMode = 'signin',
-  lookupNameByEmail,
-  onAuthSuccess,
-  onContinueAsGuest,
-}: AuthGateScreenProps) {
-  const [mode, setMode] = useState<AuthMode>(initialMode);
+export function SupabaseAuthPage({ onAuthenticated }: SupabaseAuthPageProps) {
+  const [mode, setMode] = useState<AuthMode>('signin');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [infoNotice, setInfoNotice] = useState<string | null>(null);
 
   const switchMode = (nextMode: AuthMode) => {
-    if (nextMode === mode) return;
+    if (nextMode === mode || submitting) return;
     setMode(nextMode);
     setError(null);
     setInfoNotice(null);
@@ -51,43 +36,46 @@ export function AuthGateScreen({
     setShowPassword(false);
   };
 
-  const handleForgotPassword = () => {
+  const handleForgotPassword = async () => {
     setError(null);
+    setInfoNotice(null);
     const trimmedEmail = email.trim();
-    if (trimmedEmail && EMAIL_PATTERN.test(trimmedEmail)) {
-      setInfoNotice(
-        `Password reset instructions would be sent to ${trimmedEmail}. For this frontend preview, enter any password to sign in.`
-      );
-    } else {
-      setInfoNotice(
-        'Enter your email address and any password to sign in during this frontend preview.'
-      );
+    if (!trimmedEmail || !EMAIL_PATTERN.test(trimmedEmail)) {
+      setError('Enter a valid email address first to send a password reset email.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await resetPasswordForEmail(trimmedEmail);
+      setInfoNotice(`Password reset link sent to ${trimmedEmail}. Check your inbox.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not send reset email.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const handleSubmit = (event: React.FormEvent) => {
+  const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (submitting) return;
+    setError(null);
     setInfoNotice(null);
+
+    if (!isSupabaseConfigured) {
+      setError('Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in frontend/.env.');
+      return;
+    }
 
     const trimmedEmail = email.trim();
     const trimmedName = fullName.trim();
 
     if (mode === 'signup' && !trimmedName) {
-      setError('Please enter your full name to create an account.');
+      setError('Please enter your full name.');
       return;
     }
 
-    if (!trimmedEmail) {
-      setError(
-        mode === 'signup'
-          ? 'Please enter your work email address.'
-          : 'Please enter your email address.'
-      );
-      return;
-    }
-
-    if (!EMAIL_PATTERN.test(trimmedEmail)) {
-      setError('Please enter a valid email address (for example, alex@studio.com).');
+    if (!trimmedEmail || !EMAIL_PATTERN.test(trimmedEmail)) {
+      setError('Please enter a valid email address.');
       return;
     }
 
@@ -97,23 +85,38 @@ export function AuthGateScreen({
     }
 
     if (mode === 'signup' && password.length < 6) {
-      setError('Please choose a password with at least 6 characters.');
+      setError('Password must be at least 6 characters.');
       return;
     }
 
-    setError(null);
-    const resolvedName =
-      mode === 'signup'
-        ? trimmedName
-        : lookupNameByEmail?.(trimmedEmail) || deriveNameFromEmail(trimmedEmail);
-
-    onAuthSuccess({ name: resolvedName, email: trimmedEmail }, mode);
+    setSubmitting(true);
+    try {
+      if (mode === 'signin') {
+        const signedInUser = await signInWithEmail(trimmedEmail, password);
+        onAuthenticated(signedInUser, 'signin');
+      } else {
+        const result = await signUpWithEmail(trimmedEmail, password, trimmedName);
+        if (result.needsEmailConfirmation) {
+          setInfoNotice(
+            `Account created! Check ${trimmedEmail} for a confirmation link, then sign in.`
+          );
+          setMode('signin');
+          setPassword('');
+        } else if (result.user) {
+          onAuthenticated(result.user, 'signup');
+        }
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Authentication failed.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
     <div className="min-h-[calc(100vh-8.5rem)] flex items-center justify-center py-6 sm:py-10">
       <section
-        aria-labelledby="auth-gate-heading"
+        aria-labelledby="supabase-auth-heading"
         className="max-w-[440px] w-full rounded-3xl bg-white/88 backdrop-blur-xl border border-white/90 shadow-[0_20px_50px_rgba(107,33,70,0.08)] p-7 sm:p-8 transition-[border-color,box-shadow] duration-300 hover:border-[#CFA6B8]/70"
       >
         <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#6B2146] mb-2">
@@ -121,7 +124,7 @@ export function AuthGateScreen({
         </p>
 
         <h1
-          id="auth-gate-heading"
+          id="supabase-auth-heading"
           className="font-display text-2xl sm:text-[1.75rem] font-semibold text-[#2A1C23] leading-tight [text-wrap:balance]"
         >
           {mode === 'signin' ? 'Sign in to your workspace' : 'Create your BriefReady account'}
@@ -129,11 +132,10 @@ export function AuthGateScreen({
 
         <p className="mt-1.5 text-sm text-[#5E4853] leading-relaxed">
           {mode === 'signin'
-            ? 'Review verified client requirements, resolve gaps, and keep briefs organized.'
+            ? 'Review verified client requirements, resolve gaps, and save briefs to your account.'
             : 'Start turning raw client messages into structured, quote-verified briefs.'}
         </p>
 
-        {/* Segmented Pill Mode Switcher */}
         <div
           role="tablist"
           aria-label="Authentication mode"
@@ -171,13 +173,13 @@ export function AuthGateScreen({
           {mode === 'signup' && (
             <div>
               <label
-                htmlFor="auth-fullname"
+                htmlFor="supabase-auth-fullname"
                 className="block text-xs font-semibold text-[#2A1C23] mb-1.5"
               >
                 Full Name
               </label>
               <input
-                id="auth-fullname"
+                id="supabase-auth-fullname"
                 type="text"
                 autoComplete="name"
                 value={fullName}
@@ -193,13 +195,13 @@ export function AuthGateScreen({
 
           <div>
             <label
-              htmlFor="auth-email"
+              htmlFor="supabase-auth-email"
               className="block text-xs font-semibold text-[#2A1C23] mb-1.5"
             >
-              {mode === 'signup' ? 'Work Email' : 'Email address'}
+              Email address
             </label>
             <input
-              id="auth-email"
+              id="supabase-auth-email"
               type="email"
               autoComplete="email"
               value={email}
@@ -207,7 +209,7 @@ export function AuthGateScreen({
                 setEmail(e.target.value);
                 if (error) setError(null);
               }}
-              placeholder={mode === 'signup' ? 'alex@studio.com' : 'you@studio.com'}
+              placeholder="you@studio.com"
               className="w-full px-3.5 py-2.5 rounded-xl bg-white/95 border border-[#CFA6B8]/70 text-sm text-[#2A1C23] placeholder:text-[#9A7E8B] focus:outline-none focus:border-[#6B2146] focus:ring-3 focus:ring-[#E8C4D4]/75 transition-all"
             />
           </div>
@@ -215,7 +217,7 @@ export function AuthGateScreen({
           <div>
             <div className="flex items-center justify-between gap-2 mb-1.5">
               <label
-                htmlFor="auth-password"
+                htmlFor="supabase-auth-password"
                 className="block text-xs font-semibold text-[#2A1C23]"
               >
                 Password
@@ -223,8 +225,9 @@ export function AuthGateScreen({
               {mode === 'signin' && (
                 <button
                   type="button"
-                  onClick={handleForgotPassword}
-                  className="text-xs font-medium text-[#6B2146] hover:text-[#4A1D32] underline underline-offset-4 decoration-[#CFA6B8] hover:decoration-[#6B2146] transition-colors cursor-pointer"
+                  onClick={() => void handleForgotPassword()}
+                  disabled={submitting}
+                  className="text-xs font-medium text-[#6B2146] hover:text-[#4A1D32] underline underline-offset-4 decoration-[#CFA6B8] hover:decoration-[#6B2146] transition-colors cursor-pointer disabled:opacity-50"
                 >
                   Forgot password?
                 </button>
@@ -232,7 +235,7 @@ export function AuthGateScreen({
             </div>
             <div className="relative">
               <input
-                id="auth-password"
+                id="supabase-auth-password"
                 type={showPassword ? 'text' : 'password'}
                 autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
                 value={password}
@@ -281,22 +284,22 @@ export function AuthGateScreen({
 
           <button
             type="submit"
-            className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold text-white bg-[#6B2146] hover:bg-[#571938] hover:-translate-y-0.5 shadow-[0_8px_20px_rgba(107,33,70,0.24)] transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6B2146]"
+            disabled={submitting}
+            className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold text-white bg-[#6B2146] hover:bg-[#571938] hover:-translate-y-0.5 shadow-[0_8px_20px_rgba(107,33,70,0.24)] transition-all cursor-pointer disabled:opacity-60"
           >
-            {mode === 'signin' ? 'Sign in' : 'Create account'}
-            <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            {submitting ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                {mode === 'signin' ? 'Signing in…' : 'Creating account…'}
+              </>
+            ) : (
+              <>
+                {mode === 'signin' ? 'Sign in' : 'Create account'}
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </>
+            )}
           </button>
         </form>
-
-        <div className="mt-6 pt-5 border-t border-[#CFA6B8]/35 text-center">
-          <button
-            type="button"
-            onClick={onContinueAsGuest}
-            className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-[#5E4853] hover:text-[#6B2146] underline underline-offset-4 decoration-[#CFA6B8] hover:decoration-[#6B2146] transition-colors cursor-pointer"
-          >
-            Continue without signing in →
-          </button>
-        </div>
       </section>
     </div>
   );
