@@ -7,7 +7,7 @@ import { PointsView } from '../components/PointsView';
 import { ProjectBriefPanel } from '../components/ProjectBriefPanel';
 import { QuestionsView } from '../components/QuestionsView';
 import { SavedBriefsDrawer } from '../components/SavedBriefsDrawer';
-import { BAKERY_SAMPLE_TEXT, STUDIO_SAMPLE_TEXT, createBakerySampleAnalysis } from '../data/samples';
+import { BAKERY_SAMPLE_TEXT, createBakerySampleAnalysis } from '../data/samples';
 import type { ProjectBrief, SavedBriefSummary } from '../types/brief';
 
 describe('BriefReady UI components', () => {
@@ -51,8 +51,8 @@ describe('BriefReady UI components', () => {
     fireEvent.click(screen.getByRole('button', { name: /try bakery example/i }));
     expect(onChangeText).toHaveBeenCalledWith(BAKERY_SAMPLE_TEXT);
 
-    fireEvent.click(screen.getByRole('button', { name: /try studio example/i }));
-    expect(onChangeText).toHaveBeenCalledWith(STUDIO_SAMPLE_TEXT);
+    // Only the bakery example is offered (it matches the sample workspace).
+    expect(screen.queryByRole('button', { name: /try studio example/i })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: /open sample workspace/i }));
     expect(onOpenInstantDemo).toHaveBeenCalledTimes(1);

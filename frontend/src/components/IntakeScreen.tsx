@@ -1,5 +1,5 @@
 import { ArrowRight, FileText, FolderOpen, Loader2, RotateCcw } from 'lucide-react';
-import { BAKERY_SAMPLE_TEXT, STUDIO_SAMPLE_TEXT } from '../data/samples';
+import { BAKERY_SAMPLE_TEXT } from '../data/samples';
 import type { SavedBriefSummary } from '../types/brief';
 
 interface IntakeScreenProps {
@@ -95,14 +95,6 @@ export function IntakeScreen({
               className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#F3DCE6]/70 hover:bg-[#E8C4D4]/75 text-[#4A1D32] border border-[#CFA6B8]/55 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
             >
               Try bakery example
-            </button>
-            <button
-              type="button"
-              disabled={isAnalysing}
-              onClick={() => onChangeText(STUDIO_SAMPLE_TEXT)}
-              className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/80 hover:bg-[#F3DCE6]/55 text-[#5E4853] border border-[#CFA6B8]/55 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
-            >
-              Try studio example
             </button>
             <button
               type="button"

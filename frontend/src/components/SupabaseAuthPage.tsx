@@ -310,19 +310,24 @@ export function SupabaseAuthPage({
         </form>
 
         {onStartTemporaryWorkspace && (
-          <div className="mt-6 pt-5 border-t border-[#CFA6B8]/35 text-center">
+          <div className="mt-5">
+            <div className="flex items-center gap-3 mb-4" aria-hidden="true">
+              <span className="h-px flex-1 bg-[#CFA6B8]/45" />
+              <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#9A7E8B]">or</span>
+              <span className="h-px flex-1 bg-[#CFA6B8]/45" />
+            </div>
             <button
               type="button"
               onClick={onStartTemporaryWorkspace}
               disabled={submitting}
-              className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-[#5E4853] hover:text-[#6B2146] underline underline-offset-4 decoration-[#CFA6B8] hover:decoration-[#6B2146] transition-colors cursor-pointer disabled:opacity-60"
+              aria-describedby="work-without-login-note"
+              className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold text-[#6B2146] bg-white hover:bg-[#F3DCE6]/60 border border-[#CFA6B8] hover:border-[#6B2146]/60 transition-all cursor-pointer disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6B2146]"
             >
-              {isTemporaryWorkspaceOpen
-                ? 'Back to your temporary workspace →'
-                : 'Use a temporary workspace without signing in →'}
+              {isTemporaryWorkspaceOpen ? 'Back to your workspace without logging in' : 'Work without logging in'}
+              <ArrowRight className="w-4 h-4" aria-hidden="true" />
             </button>
-            <p className="mt-1.5 text-[11px] text-[#7A636E] leading-relaxed">
-              Nothing is saved. Your work disappears when you close this tab.
+            <p id="work-without-login-note" className="mt-2 text-center text-[11px] text-[#7A636E] leading-relaxed">
+              Try BriefReady without an account. Nothing is saved — your work disappears when you close this tab.
             </p>
           </div>
         )}

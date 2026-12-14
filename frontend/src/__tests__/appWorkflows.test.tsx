@@ -166,7 +166,7 @@ describe('App end-to-end UI workflows', () => {
     expect(await screen.findByText('Sign in to your workspace')).toBeTruthy();
 
     // 1. Enter without signing in: empty workspace, clearly marked as temporary.
-    fireEvent.click(screen.getByRole('button', { name: /use a temporary workspace/i }));
+    fireEvent.click(screen.getByRole('button', { name: /work without logging in/i }));
     expect(await screen.findByText(/turn raw client messages into verified briefs/i)).toBeTruthy();
     expect(screen.getByText(/temporary workspace · not saved/i)).toBeTruthy();
     expect(screen.queryByDisplayValue('Saved draft')).toBeNull();
